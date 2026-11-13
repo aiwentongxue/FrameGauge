@@ -1,0 +1,247 @@
+import SwiftUI
+import FrameGaugeCore
+
+struct ContentView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        TabView {
+            DashboardView().tabItem { Label("录制", systemImage: "record.circle") }
+            ConfigurationView().tabItem { Label("采集配置", systemImage: "slider.horizontal.3") }
+            HistoryView().tabItem { Label("历史记录", systemImage: "clock.arrow.circlepath") }
+        }
+        .padding(16)
+        .alert("FrameGauge", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+            Button("确定") { model.errorMessage = nil }
+        } message: { Text(model.errorMessage ?? "") }
+    }
+}
+
+private struct DashboardView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var marker = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text("FrameGauge").font(.largeTitle.bold())
+                    Text("帧衡 · 游戏性能录制").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(stateText).font(.headline).foregroundStyle(model.status.state == .recording ? .red : .secondary)
+                Text(elapsed).monospacedDigit().font(.title2)
+            }
+            GroupBox("目标游戏") {
+                HStack {
+                    Picker("运行中的应用", selection: $model.selected) {
+                        Text("请选择").tag(Optional<ProcessIdentity>.none)
+                        ForEach(model.processes) { process in
+                            Text("\(process.name) · PID \(process.pid)").tag(Optional(process))
+                        }
+                    }.disabled(model.status.state == .recording)
+                    Button("刷新") { model.refreshProcesses() }
+                    TextField("手动 PID", text: $model.manualPID).frame(width: 95)
+                    Button("选择 PID") { model.chooseManualPID() }.disabled(model.status.state == .recording)
+                }.padding(8)
+            }
+            if let target = model.selected {
+                Text("\(target.environment) · \(target.bundleID ?? "未识别 Bundle ID") · 版本 \(target.version ?? "未识别")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 12) {
+                Button {
+                    Task { await model.toggleRecording() }
+                } label: {
+                    Label(model.status.state == .recording ? "结束录制" : "开始录制", systemImage: model.status.state == .recording ? "stop.fill" : "record.circle.fill")
+                        .frame(minWidth: 120)
+                }.buttonStyle(.borderedProminent)
+                .tint(model.status.state == .recording ? .red : .blue)
+                .disabled(model.status.state == .preparing || model.status.state == .stopping)
+                Text("已写入 \(model.status.sampleCount) 条样本").foregroundStyle(.secondary)
+                Spacer()
+                TextField("事件标记", text: $marker).frame(width: 180)
+                Button("添加标记") { Task { await model.addMarker(marker); marker = "" } }.disabled(model.status.state != .recording)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
+                ForEach([MetricID.systemCPU, .processCPU, .systemMemoryUsed, .processMemory, .gpuUtilization, .cpuPower, .gpuPower, .fps], id: \.self) { metric in
+                    MetricCard(metric: metric, sample: model.status.latest[metric])
+                }
+            }
+            if let message = model.status.error { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+            Spacer()
+            Text("监测值按原始来源和采样时间记录；缺少可验证来源的项目显示为不可用。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(10)
+    }
+    private var stateText: String {
+        switch model.status.state {
+        case .idle: "待机"
+        case .preparing: "准备中"
+        case .recording: "● 录制中"
+        case .stopping: "保存中"
+        case .completed: "已完成"
+        case .failed: "录制中断"
+        }
+    }
+    private var elapsed: String {
+        guard let session = model.status.session else { return "00:00" }
+        let seconds = Int((session.endedAt ?? Date()).timeIntervalSince(session.startedAt))
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+private struct MetricCard: View {
+    let metric: MetricID
+    let sample: MetricSample?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(metric.title).font(.subheadline).foregroundStyle(.secondary)
+            Text(formatted).font(.title3.bold()).monospacedDigit()
+            Text(sample?.source ?? "来源未验证").font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
+        .help(sample?.reason ?? sample?.boundary ?? "")
+    }
+    private var formatted: String {
+        guard let sample, sample.validity == .valid, let value = sample.value else { return "不可用" }
+        if metric.unit == "B" { return ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .memory) }
+        return String(format: "%.1f %@", value, metric.unit)
+    }
+}
+
+private struct ConfigurationView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("采集配置").font(.largeTitle.bold())
+                HStack {
+                    Button("推荐配置") { model.configuration.enabled = Set(MetricID.allCases.filter { supported($0) }); model.saveConfiguration() }
+                    Button("全选可用") { model.configuration.enabled = Set(MetricID.allCases.filter { supported($0) }); model.saveConfiguration() }
+                    Button("全不选") { model.configuration.enabled = []; model.saveConfiguration() }
+                    Spacer()
+                }
+                HStack {
+                    Text("CPU / 内存间隔")
+                    Stepper("\(model.configuration.fastInterval, specifier: "%.1f") 秒", value: $model.configuration.fastInterval, in: 0.2...5, step: 0.1).frame(width: 170)
+                    Text("电池 / 热状态间隔")
+                    Stepper("\(model.configuration.slowInterval, specifier: "%.1f") 秒", value: $model.configuration.slowInterval, in: 1...10, step: 0.5).frame(width: 170)
+                    Spacer()
+                }
+                TextField("测试场景与画质备注", text: $model.configuration.notes)
+                GroupBox("测试条件 · 手动标注") {
+                    VStack(spacing: 8) {
+                        HStack {
+                            TextField("游戏输出分辨率", text: $model.configuration.conditions.gameOutputResolution)
+                            TextField("内部渲染分辨率", text: $model.configuration.conditions.internalRenderResolution)
+                            TextField("图形后端", text: $model.configuration.conditions.graphicsBackend)
+                        }
+                        HStack {
+                            TextField("MetalFX / FSR 等", text: $model.configuration.conditions.upscalingMode)
+                            TextField("插帧模式", text: $model.configuration.conditions.frameGeneration)
+                            TextField("画质预设", text: $model.configuration.conditions.qualityPreset)
+                        }
+                        Text("这些字段由用户标注，保存为手动来源；桌面显示器信息独立自动记录。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.padding(8)
+                }
+                ForEach(["CPU", "GPU", "FPS", "电源", "内存"], id: \.self) { group in
+                    GroupBox(group) {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 9) {
+                            ForEach(MetricID.allCases.filter { $0.category == group }) { metric in
+                                HStack {
+                                    Toggle(metric.title, isOn: Binding(
+                                        get: { model.configuration.enabled.contains(metric) },
+                                        set: { enabled in
+                                            if enabled { model.configuration.enabled.insert(metric) } else { model.configuration.enabled.remove(metric) }
+                                            model.saveConfiguration()
+                                        }))
+                                    .disabled(!supported(metric) || model.status.state == .recording)
+                                    if !metric.defaultEnabled && metric != .batteryPower { Image(systemName: "questionmark.circle").help("需要已验证数据源；CPU/GPU 功率需管理员模式") }
+                                }
+                            }
+                        }.padding(8)
+                    }
+                }
+                GroupBox("可选管理员采集") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("录制时采集 powermetrics 估计功率", isOn: $model.configuration.privilegedEnabled)
+                            .onChange(of: model.configuration.privilegedEnabled) { _, _ in model.saveConfiguration() }
+                        HStack {
+                            Button("请求系统批准") { model.registerPrivilegedMode() }
+                            Button("打开登录项设置") { model.openPrivilegedSettings() }
+                            Button("刷新状态") { model.refreshPrivilegeStatus() }
+                            Text(model.privilegedApproved ? "已批准" : "未批准").foregroundStyle(model.privilegedApproved ? .green : .secondary)
+                        }
+                        if let message = model.privilegedMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
+                        Text("仅在你主动批准且开始录制后运行 powermetrics；拒绝授权不影响 CPU 和内存录制。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.padding(8)
+                }
+                GroupBox("全局快捷键") {
+                    HStack {
+                        Toggle("⌘", isOn: $model.shortcutCommand)
+                        Toggle("⌥", isOn: $model.shortcutOption)
+                        Toggle("⌃", isOn: $model.shortcutControl)
+                        Toggle("⇧", isOn: $model.shortcutShift)
+                        TextField("字母", text: $model.shortcutKey).frame(width: 50)
+                        Button("应用") { model.installHotkey() }
+                        if let error = model.shortcutError { Text(error).foregroundStyle(.orange) }
+                    }.padding(8)
+                }
+            }.padding(10)
+        }
+    }
+    private func supported(_ metric: MetricID) -> Bool {
+        metric.defaultEnabled || metric == .batteryPower ||
+        (MetalPerformanceCollector.isAvailable && (metric == .fps || metric == .displayIntervalMean)) ||
+        (model.configuration.privilegedEnabled && (metric == .cpuPower || metric == .gpuPower))
+    }
+}
+
+private struct HistoryView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        HStack(spacing: 15) {
+            VStack(alignment: .leading) {
+                HStack { Text("历史记录").font(.title.bold()); Spacer(); Button("刷新") { Task { await model.loadHistory() } } }
+                List(model.sessions) { session in
+                    Button {
+                        Task { await model.openSession(session) }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(session.target.name).font(.headline)
+                            Text("\(session.startedAt.formatted()) · \(session.state.rawValue)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.buttonStyle(.plain)
+                }
+            }.frame(width: 300)
+            Divider()
+            if let snapshot = model.historySnapshot {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(snapshot.session.target.name).font(.title2.bold())
+                    Text("系统：\(snapshot.session.system) · \(snapshot.session.chip) · \(ByteCountFormatter.string(fromByteCount: Int64(snapshot.session.memoryBytes), countStyle: .memory))")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("显示器桌面：\(snapshot.session.display) · 环境：\(snapshot.session.target.environment) · 游戏版本：\(snapshot.session.target.version ?? "未识别")")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("测试条件：\(snapshot.session.configuration.notes)").font(.caption)
+                    Text("时长：\(Int((snapshot.session.endedAt ?? Date()).timeIntervalSince(snapshot.session.startedAt))) 秒 · 样本：\(snapshot.samples.count) · 标记：\(snapshot.markers.count) · 采集错误：\(snapshot.issues.count)")
+                    if let reason = snapshot.session.stopReason { Text("结束原因：\(reason)").font(.caption) }
+                    ForEach(snapshot.issues) { issue in Text("\(issue.source)：\(issue.message)").font(.caption).foregroundStyle(.orange) }
+                    HStack { Button("导出 CSV") { model.export("csv") }; Button("导出 JSON") { model.export("json") } }
+                    Table(StatisticsEngine.calculate(snapshot.samples)) {
+                        TableColumn("指标") { Text($0.metric.title) }
+                        TableColumn("平均") { Text($0.average.map { String(format: "%.2f", $0) } ?? "—") }
+                        TableColumn("最小") { Text($0.minimum.map { String(format: "%.2f", $0) } ?? "—") }
+                        TableColumn("最大") { Text($0.maximum.map { String(format: "%.2f", $0) } ?? "—") }
+                        TableColumn("有效/缺失") { Text("\($0.validCount)/\($0.missingCount)") }
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                ContentUnavailableView("选择一条会话", systemImage: "chart.xyaxis.line")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }.padding(10)
+    }
+}

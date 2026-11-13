@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.dmg
+*.zip
+Samples/private/
+*.sqlite-shm
+*.sqlite-wal

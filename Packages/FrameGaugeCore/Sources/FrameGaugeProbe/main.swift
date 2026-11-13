@@ -1,0 +1,54 @@
+import Foundation
+import FrameGaugeCore
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.first == "export" {
+    guard arguments.count > 1 else { fputs("Usage: FrameGaugeProbe export RECORDING.sqlite\n", stderr); exit(2) }
+    let database = URL(fileURLWithPath: arguments[1]).standardizedFileURL
+    do {
+        let store = try TelemetryStore(url: database)
+        guard let session = try await store.sessions().first else { fputs("No session in database\n", stderr); exit(2) }
+        let snapshot = try await store.snapshot(id: session.id)
+        let folder = database.deletingLastPathComponent()
+        try SessionExporter.csv(snapshot).write(to: folder.appendingPathComponent("recording.csv"), atomically: true, encoding: .utf8)
+        try SessionExporter.json(snapshot).write(to: folder.appendingPathComponent("recording.json"), options: .atomic)
+        print("exported \(snapshot.samples.count) samples and \(snapshot.issues.count) collector issues")
+    } catch { fputs("Export failed: \(error)\n", stderr); exit(2) }
+    exit(0)
+}
+let recording = arguments.first == "record"
+let pid = (recording ? arguments.dropFirst().first : arguments.first).flatMap(Int32.init) ?? ProcessInfo.processInfo.processIdentifier
+guard let target = ProcessCatalog.identity(pid: pid) else {
+    fputs("Cannot inspect PID \(pid)\n", stderr)
+    exit(1)
+}
+if recording {
+    let seconds = arguments.count > 2 ? (Double(arguments[2]) ?? 8) : 8
+    let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let database = folder.appendingPathComponent("recording.sqlite")
+    do {
+        let store = try TelemetryStore(url: database)
+        let coordinator = RecordingCoordinator(store: store)
+        try await coordinator.start(target: target, configuration: RecordingConfiguration())
+        try await Task.sleep(for: .seconds(seconds))
+        await coordinator.stop(reason: "Probe duration reached")
+        guard let sessionID = await coordinator.status().session?.id else { exit(2) }
+        let snapshot = try await store.snapshot(id: sessionID)
+        try SessionExporter.csv(snapshot).write(to: folder.appendingPathComponent("recording.csv"), atomically: true, encoding: .utf8)
+        try SessionExporter.json(snapshot).write(to: folder.appendingPathComponent("recording.json"))
+        print("recorded \(snapshot.samples.count) samples for \(target.name) in \(database.path)")
+    } catch { fputs("Record failed: \(error)\n", stderr); exit(2) }
+} else {
+    let sampler = SystemSampler(target: target)
+    let id = UUID()
+    let selected = Set(MetricID.allCases.filter(\.defaultEnabled)).union([.batteryPower])
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    for _ in 0..<5 {
+        let results = sampler.cpu(sessionID: id, enabled: selected) + sampler.memory(sessionID: id, enabled: selected) + sampler.slow(sessionID: id, enabled: selected)
+        for sample in results {
+            if let data = try? encoder.encode(sample), let line = String(data: data, encoding: .utf8) { print(line) }
+        }
+        try? await Task.sleep(for: .seconds(0.5))
+    }
+}

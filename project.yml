@@ -1,0 +1,52 @@
+name: FrameGauge
+options:
+  bundleIdPrefix: com.iven
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  FrameGaugeCore:
+    path: Packages/FrameGaugeCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ARCHS: arm64
+    DEVELOPMENT_TEAM: HP5WBFL9G3
+targets:
+  FrameGauge:
+    type: application
+    platform: macOS
+    sources:
+      - FrameGaugeApp
+    dependencies:
+      - package: FrameGaugeCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iven.framegauge
+        PRODUCT_NAME: FrameGauge
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "FrameGauge 帧衡"
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+  FrameGaugeDaemon:
+    type: tool
+    platform: macOS
+    sources:
+      - FrameGaugeDaemon
+    dependencies:
+      - package: FrameGaugeCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iven.framegauge.powermetrics
+        PRODUCT_NAME: FrameGaugeDaemon
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  FrameGauge:
+    build:
+      targets:
+        FrameGauge: all
+        FrameGaugeDaemon: all
+    run:
+      config: Debug

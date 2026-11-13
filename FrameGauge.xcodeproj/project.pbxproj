@@ -1,0 +1,505 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0E2D978388D691B849E471AD /* PrivilegedMetricsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC44423257C708F65FA9164C /* PrivilegedMetricsController.swift */; };
+		13CCB870C94C98EC962DD046 /* FrameGaugeCore in Frameworks */ = {isa = PBXBuildFile; productRef = A6C7F959CBED2A59393776EF /* FrameGaugeCore */; };
+		1912741234F469F91941168F /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C23F50170664334370163480 /* main.swift */; };
+		314A76A02D70008F81F4BFCC /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97D9556E4CAE6922785D42FF /* ContentView.swift */; };
+		72F8B3FDD24AB19177066013 /* FrameGauge-FG.png in Resources */ = {isa = PBXBuildFile; fileRef = ED7BB5F74F2D40ED4A5F6D25 /* FrameGauge-FG.png */; };
+		7468E184B3331CDEDE71726B /* FrameGaugeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 650DD16B056D0CB8731CD792 /* FrameGaugeCore */; };
+		74C0BC9BAABBC3D31CAEB9DE /* FrameGaugeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4A76F20299364E8F6491C5E /* FrameGaugeApp.swift */; };
+		7AD3BC4084B8E235195BFFE6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 39B2ADABE381E5D3F0C1AAE7 /* Assets.xcassets */; };
+		E242E191BF13097DB74F3C98 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A440A73F60AE2DBF9368EE26 /* AppModel.swift */; };
+		EEA92102CC687609E0585DAE /* GlobalHotkey.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6DB4A40B5CE810CB4AE3DAB /* GlobalHotkey.swift */; };
+		FE73936C29BCD3FD397B6084 /* com.iven.framegauge.powermetrics.plist in Resources */ = {isa = PBXBuildFile; fileRef = 626D9212B7654F6BB4D3DAD9 /* com.iven.framegauge.powermetrics.plist */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		08687A5A4DCF128638127668 /* FrameGaugeDaemon */ = {isa = PBXFileReference; includeInIndex = 0; path = FrameGaugeDaemon; sourceTree = BUILT_PRODUCTS_DIR; };
+		0AB04FDEB95D67F8BB17357B /* FrameGaugeCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = FrameGaugeCore; path = Packages/FrameGaugeCore; sourceTree = SOURCE_ROOT; };
+		1D621E4F2A330A9E17EFF072 /* FrameGauge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FrameGauge.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		39B2ADABE381E5D3F0C1AAE7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		626D9212B7654F6BB4D3DAD9 /* com.iven.framegauge.powermetrics.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = com.iven.framegauge.powermetrics.plist; sourceTree = "<group>"; };
+		97D9556E4CAE6922785D42FF /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		A440A73F60AE2DBF9368EE26 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		AC44423257C708F65FA9164C /* PrivilegedMetricsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivilegedMetricsController.swift; sourceTree = "<group>"; };
+		C23F50170664334370163480 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		C6DB4A40B5CE810CB4AE3DAB /* GlobalHotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotkey.swift; sourceTree = "<group>"; };
+		ED7BB5F74F2D40ED4A5F6D25 /* FrameGauge-FG.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "FrameGauge-FG.png"; sourceTree = "<group>"; };
+		F4A76F20299364E8F6491C5E /* FrameGaugeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameGaugeApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		CD4DB8D7A7D46299B3BA6698 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				13CCB870C94C98EC962DD046 /* FrameGaugeCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E662C7BABB58CD727DDAE588 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7468E184B3331CDEDE71726B /* FrameGaugeCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		2D712FF064DBE4A1A5848C77 /* FrameGaugeApp */ = {
+			isa = PBXGroup;
+			children = (
+				5F54962DA87AE927B51CC6AB /* App */,
+				D0EBEC58A36CB56589B4D550 /* Resources */,
+				4886306FF34ACC698D1BE8FE /* Views */,
+			);
+			path = FrameGaugeApp;
+			sourceTree = "<group>";
+		};
+		4886306FF34ACC698D1BE8FE /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				97D9556E4CAE6922785D42FF /* ContentView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		5F54962DA87AE927B51CC6AB /* App */ = {
+			isa = PBXGroup;
+			children = (
+				A440A73F60AE2DBF9368EE26 /* AppModel.swift */,
+				F4A76F20299364E8F6491C5E /* FrameGaugeApp.swift */,
+				C6DB4A40B5CE810CB4AE3DAB /* GlobalHotkey.swift */,
+				AC44423257C708F65FA9164C /* PrivilegedMetricsController.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		7D87B748076C7DBB17A08237 /* FrameGaugeDaemon */ = {
+			isa = PBXGroup;
+			children = (
+				626D9212B7654F6BB4D3DAD9 /* com.iven.framegauge.powermetrics.plist */,
+				C23F50170664334370163480 /* main.swift */,
+			);
+			path = FrameGaugeDaemon;
+			sourceTree = "<group>";
+		};
+		814ACFBB5B43EDE651875C94 = {
+			isa = PBXGroup;
+			children = (
+				2D712FF064DBE4A1A5848C77 /* FrameGaugeApp */,
+				7D87B748076C7DBB17A08237 /* FrameGaugeDaemon */,
+				9F05310A53F02F862C451FFE /* Packages */,
+				D9ADDE2494949F4FCF4D0B61 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		9F05310A53F02F862C451FFE /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				0AB04FDEB95D67F8BB17357B /* FrameGaugeCore */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		D0EBEC58A36CB56589B4D550 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				39B2ADABE381E5D3F0C1AAE7 /* Assets.xcassets */,
+				ED7BB5F74F2D40ED4A5F6D25 /* FrameGauge-FG.png */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		D9ADDE2494949F4FCF4D0B61 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1D621E4F2A330A9E17EFF072 /* FrameGauge.app */,
+				08687A5A4DCF128638127668 /* FrameGaugeDaemon */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		05649AD8A4F5232FE326591E /* FrameGauge */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6200DEBDE210A923536641C4 /* Build configuration list for PBXNativeTarget "FrameGauge" */;
+			buildPhases = (
+				5BC6237693545CFEEA50DF7E /* Sources */,
+				ED7977C713DEF016F0780C97 /* Resources */,
+				CD4DB8D7A7D46299B3BA6698 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FrameGauge;
+			packageProductDependencies = (
+				A6C7F959CBED2A59393776EF /* FrameGaugeCore */,
+			);
+			productName = FrameGauge;
+			productReference = 1D621E4F2A330A9E17EFF072 /* FrameGauge.app */;
+			productType = "com.apple.product-type.application";
+		};
+		0B8A35647B1BA88B2C83E5B4 /* FrameGaugeDaemon */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FE4BCE131BCCBC937F51A00B /* Build configuration list for PBXNativeTarget "FrameGaugeDaemon" */;
+			buildPhases = (
+				FEE5800835CBB2E34A0EB4E8 /* Sources */,
+				09ADBD3D5224411E70889636 /* Resources */,
+				E662C7BABB58CD727DDAE588 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FrameGaugeDaemon;
+			packageProductDependencies = (
+				650DD16B056D0CB8731CD792 /* FrameGaugeCore */,
+			);
+			productName = FrameGaugeDaemon;
+			productReference = 08687A5A4DCF128638127668 /* FrameGaugeDaemon */;
+			productType = "com.apple.product-type.tool";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C6D691632DD31594BCEA0A4C /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					05649AD8A4F5232FE326591E = {
+						DevelopmentTeam = HP5WBFL9G3;
+						ProvisioningStyle = Automatic;
+					};
+					0B8A35647B1BA88B2C83E5B4 = {
+						DevelopmentTeam = HP5WBFL9G3;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 68B53C22D04D919D210D0184 /* Build configuration list for PBXProject "FrameGauge" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 814ACFBB5B43EDE651875C94;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				2A152860D4064401CBE8002E /* XCLocalSwiftPackageReference "Packages/FrameGaugeCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D9ADDE2494949F4FCF4D0B61 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				05649AD8A4F5232FE326591E /* FrameGauge */,
+				0B8A35647B1BA88B2C83E5B4 /* FrameGaugeDaemon */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		09ADBD3D5224411E70889636 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FE73936C29BCD3FD397B6084 /* com.iven.framegauge.powermetrics.plist in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ED7977C713DEF016F0780C97 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7AD3BC4084B8E235195BFFE6 /* Assets.xcassets in Resources */,
+				72F8B3FDD24AB19177066013 /* FrameGauge-FG.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		5BC6237693545CFEEA50DF7E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E242E191BF13097DB74F3C98 /* AppModel.swift in Sources */,
+				314A76A02D70008F81F4BFCC /* ContentView.swift in Sources */,
+				74C0BC9BAABBC3D31CAEB9DE /* FrameGaugeApp.swift in Sources */,
+				EEA92102CC687609E0585DAE /* GlobalHotkey.swift in Sources */,
+				0E2D978388D691B849E471AD /* PrivilegedMetricsController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FEE5800835CBB2E34A0EB4E8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1912741234F469F91941168F /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		06F81D0F9E45018E7C6285D7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.iven.framegauge.powermetrics;
+				PRODUCT_NAME = FrameGaugeDaemon;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		15BE1B118110FF15856F647D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = HP5WBFL9G3;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		7A50727E3324B950AB726528 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = HP5WBFL9G3;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		7F1EF02B811801D26569459E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "FrameGauge 帧衡";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.iven.framegauge;
+				PRODUCT_NAME = FrameGauge;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		B98A2F82928278E2E4068FCE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "FrameGauge 帧衡";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.iven.framegauge;
+				PRODUCT_NAME = FrameGauge;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		C6F76014952687F1303FAEF3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.iven.framegauge.powermetrics;
+				PRODUCT_NAME = FrameGaugeDaemon;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6200DEBDE210A923536641C4 /* Build configuration list for PBXNativeTarget "FrameGauge" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B98A2F82928278E2E4068FCE /* Debug */,
+				7F1EF02B811801D26569459E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		68B53C22D04D919D210D0184 /* Build configuration list for PBXProject "FrameGauge" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7A50727E3324B950AB726528 /* Debug */,
+				15BE1B118110FF15856F647D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		FE4BCE131BCCBC937F51A00B /* Build configuration list for PBXNativeTarget "FrameGaugeDaemon" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C6F76014952687F1303FAEF3 /* Debug */,
+				06F81D0F9E45018E7C6285D7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		2A152860D4064401CBE8002E /* XCLocalSwiftPackageReference "Packages/FrameGaugeCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/FrameGaugeCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		650DD16B056D0CB8731CD792 /* FrameGaugeCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FrameGaugeCore;
+		};
+		A6C7F959CBED2A59393776EF /* FrameGaugeCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FrameGaugeCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C6D691632DD31594BCEA0A4C /* Project object */;
+}
