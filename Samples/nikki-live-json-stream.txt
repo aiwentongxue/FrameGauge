@@ -1,0 +1,1761 @@
+{
+  "States" : {
+
+  },
+  "PID" : 17693,
+  "Process" : "X6Game-Mac-Shipping",
+  "Date" : "2026-11-13T13:39:47.484Z",
+  "Timestamp" : 1794577187.483922,
+  "Layers" : [
+    {
+      "Performance Stats" : {
+        "Time Active (sec)" : 0.9999847412109375,
+        "End Mach Continuous Time" : 621522565779,
+        "Start Mach Continuous Time" : 621498566145,
+        "Frame-On-Glass Interval Stats" : {
+          "Min (ms)" : 16.666624997014878,
+          "Average (ms)" : 16.666745138900296,
+          "Total (ms)" : 1000.0047083340178,
+          "Max (ms)" : 16.66687500255648,
+          "Count" : 60,
+          "StdDev (ms)" : 7.6108297726003719e-05
+        },
+        "End MCT Seconds" : 25896.773574125,
+        "Presented Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 15.922124999633525,
+            "Average (ms)" : 16.666962599932351,
+            "Total (ms)" : 1000.017755995941,
+            "Max (ms)" : 17.316500001470558,
+            "Count" : 60,
+            "StdDev (ms)" : 0.35311799057478171
+          },
+          "Command Buffers Per Second" : 180.00274662394142,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 1.074168,
+            "Average (ms)" : 1.1202917666666665,
+            "Total (ms)" : 67.217505999999986,
+            "Max (ms)" : 1.1904590000000002,
+            "Count" : 60,
+            "StdDev (ms)" : 0.017770456957508608
+          },
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 7.5154166661377531,
+            "Average (ms)" : 12.898954166485055,
+            "Total (ms)" : 773.93724998910329,
+            "Max (ms)" : 16.353916667867452,
+            "Count" : 60,
+            "StdDev (ms)" : 3.1230661366880357
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 64.646084007108584,
+            "Average (ms)" : 65.1312343719231,
+            "Total (ms)" : 3907.8740623153858,
+            "Max (ms)" : 65.401417337852763,
+            "Count" : 60,
+            "StdDev (ms)" : 0.21796274975407925
+          },
+          "FPS" : 60.000915541313802,
+          "Frame Count" : 60,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 16.235209004662465,
+            "Average (ms)" : 17.008101038603247,
+            "Total (ms)" : 1020.4860623161948,
+            "Max (ms)" : 17.701250006211922,
+            "Count" : 60,
+            "StdDev (ms)" : 0.37309546550992539
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 45.990500671905465,
+            "Average (ms)" : 46.516718955414639,
+            "Total (ms)" : 2791.0031373248785,
+            "Max (ms)" : 46.786125003563939,
+            "Count" : 60,
+            "StdDev (ms)" : 0.22436399778258917
+          },
+          "Detach Count" : 0,
+          "Command Buffer Count" : 180
+        },
+        "Duration MCT" : 23999634,
+        "Accumulated Interval Count" : 1,
+        "Client Present Lateness Stats" : {
+          "Min (ms)" : 0,
+          "Average (ms)" : 0,
+          "Total (ms)" : 0,
+          "Max (ms)" : 0,
+          "Count" : 0,
+          "StdDev (ms)" : 0
+        },
+        "On-Glass Present Lateness Stats" : {
+          "Min (ms)" : 16.66674999796669,
+          "Average (ms)" : 16.66685416657856,
+          "Total (ms)" : 1000.0112499947136,
+          "Max (ms)" : 16.667083331412869,
+          "Count" : 60,
+          "StdDev (ms)" : 7.5882694219706965e-05
+        },
+        "Duration MCT Seconds" : 0.9999847412109375,
+        "End Date" : "2026-11-13T13:39:46.538Z",
+        "Total Duration (sec)" : 0.9999847412109375,
+        "Skipped Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffers Per Second" : 0,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "FPS" : 0,
+          "Frame Count" : 0,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffer Count" : 0
+        },
+        "Start Date" : "2026-11-13T13:39:45.538Z",
+        "Start MCT Seconds" : 25895.773589375
+      }
+    }
+  ]
+}
+{
+  "Layers" : [
+    {
+      "Performance Stats" : {
+        "Duration MCT Seconds" : 0.99999725818634033,
+        "Start Date" : "2026-11-13T13:39:46.538Z",
+        "Duration MCT" : 23999934,
+        "Time Active (sec)" : 0.99999725818634033,
+        "Client Present Lateness Stats" : {
+          "Min (ms)" : 0,
+          "Average (ms)" : 0,
+          "Total (ms)" : 0,
+          "Max (ms)" : 0,
+          "Count" : 0,
+          "StdDev (ms)" : 0
+        },
+        "Presented Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 16.039540998463053,
+            "Average (ms)" : 16.659368000000541,
+            "Total (ms)" : 999.56208000003244,
+            "Max (ms)" : 17.36233400151832,
+            "Count" : 60,
+            "StdDev (ms)" : 0.26644564382096725
+          },
+          "Command Buffers Per Second" : 180.0004935278119,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 1.0807910000000001,
+            "Average (ms)" : 1.1317277333333335,
+            "Total (ms)" : 67.903664000000006,
+            "Max (ms)" : 1.2477910000000001,
+            "Count" : 60,
+            "StdDev (ms)" : 0.02805139336399445
+          },
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 7.7331249995040707,
+            "Average (ms)" : 12.911691666522529,
+            "Total (ms)" : 774.70149999135174,
+            "Max (ms)" : 16.431958334578667,
+            "Count" : 60,
+            "StdDev (ms)" : 3.03813181905522
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 64.596750336932018,
+            "Average (ms)" : 65.094080877679517,
+            "Total (ms)" : 3905.644852660771,
+            "Max (ms)" : 65.454334006062709,
+            "Count" : 60,
+            "StdDev (ms)" : 0.17428113203096821
+          },
+          "FPS" : 60.000164509270633,
+          "Frame Count" : 60,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 16.320625672960887,
+            "Average (ms)" : 16.958898238954134,
+            "Total (ms)" : 1017.5338943372481,
+            "Max (ms)" : 17.942083341040416,
+            "Count" : 60,
+            "StdDev (ms)" : 0.33189577887259569
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 45.986000004631933,
+            "Average (ms)" : 46.50172037733379,
+            "Total (ms)" : 2790.1032226400275,
+            "Max (ms)" : 46.88962500586058,
+            "Count" : 60,
+            "StdDev (ms)" : 0.18065211125638259
+          },
+          "Detach Count" : 0,
+          "Command Buffer Count" : 180
+        },
+        "On-Glass Present Lateness Stats" : {
+          "Min (ms)" : 16.666708332195412,
+          "Average (ms)" : 16.666865971759155,
+          "Total (ms)" : 1000.0119583055492,
+          "Max (ms)" : 16.666999999870313,
+          "Count" : 60,
+          "StdDev (ms)" : 6.5921149531494305e-05
+        },
+        "Skipped Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffers Per Second" : 0,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "FPS" : 0,
+          "Frame Count" : 0,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffer Count" : 0
+        },
+        "Start Mach Continuous Time" : 621522565780,
+        "End Date" : "2026-11-13T13:39:47.538Z",
+        "End MCT Seconds" : 25897.773571416663,
+        "Frame-On-Glass Interval Stats" : {
+          "Min (ms)" : 16.66658333488158,
+          "Average (ms)" : 16.666742361121578,
+          "Total (ms)" : 1000.0045416672947,
+          "Max (ms)" : 16.666916664689779,
+          "Count" : 60,
+          "StdDev (ms)" : 7.9236159853763268e-05
+        },
+        "Start MCT Seconds" : 25896.773574166666,
+        "Accumulated Interval Count" : 1,
+        "Total Duration (sec)" : 0.99999725818634033,
+        "End Mach Continuous Time" : 621546565714
+      },
+      "Configuration" : {
+        "Name" : "",
+        "Start Date" : "2026-11-13T13:39:42.538Z",
+        "MTL Pixel Format Name" : "Invalid",
+        "Duration MCT Seconds" : 5.0000348091125488,
+        "MTL Pixel Format" : 0,
+        "Start Mach Continuous Time" : 621426564879,
+        "End Mach Continuous Time" : 621546565714,
+        "Width (pixels)" : 5120,
+        "Height (pixels)" : 2820,
+        "Duration MCT" : 120000835,
+        "End Date" : "2026-11-13T13:39:47.538Z",
+        "End MCT Seconds" : 25897.773571416663,
+        "Start MCT Seconds" : 25892.773536625002
+      }
+    }
+  ],
+  "States" : {
+
+  },
+  "Timestamp" : 1794577188.4092941,
+  "Process" : "X6Game-Mac-Shipping",
+  "Date" : "2026-11-13T13:39:48.409Z",
+  "Resource Usage" : {
+    "CPU Sys Time (Seconds)" : 1.5198132916666667,
+    "CPU P-Core User Time (Seconds)" : 2.4358079166666666,
+    "Disk Reads (MiB)" : 0.0546875,
+    "Metal Device Allocated Size (MiB)" : 320.109375,
+    "CPU User Time (Seconds)" : 4.4140185000000001,
+    "Mach Continuous Time" : 621546571690,
+    "CPU P-Core Cycle Count" : 9670512058,
+    "CPU P-Core Sys Time (Seconds)" : 0.66556208333333333,
+    "Physical Footprint (MiB)" : 743.98666381835938,
+    "Disk Writes (MiB)" : 1.421875,
+    "CPU Cycle Count" : 15389061486,
+    "Disk Logical Writes (MiB)" : 6.0470771789550781,
+    "Total P-Core Instruction Count" : 28041357088,
+    "Date" : "2026-11-13T13:39:47.538Z",
+    "Total Instruction Count" : 35059512245,
+    "Peak Physical Footprint (MiB)" : 816.00228881835938
+  },
+  "PID" : 17693
+}
+{
+  "Layers" : [
+    {
+      "Configuration" : {
+        "Duration MCT Seconds" : 5.0000348091125488,
+        "Start Date" : "2026-11-13T13:39:42.538Z",
+        "Duration MCT" : 120000835,
+        "Name" : "",
+        "Height (pixels)" : 2820,
+        "Start Mach Continuous Time" : 621426564879,
+        "End Date" : "2026-11-13T13:39:47.538Z",
+        "End MCT Seconds" : 25897.773571416663,
+        "MTL Pixel Format" : 0,
+        "Width (pixels)" : 5120,
+        "Start MCT Seconds" : 25892.773536625002,
+        "End Mach Continuous Time" : 621546565714,
+        "MTL Pixel Format Name" : "Invalid"
+      },
+      "Performance Stats" : {
+        "Client Present Lateness Stats" : {
+          "Min (ms)" : 0,
+          "Average (ms)" : 0,
+          "Total (ms)" : 0,
+          "Max (ms)" : 0,
+          "Count" : 0,
+          "StdDev (ms)" : 0
+        },
+        "Skipped Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffers Per Second" : 0,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "FPS" : 0,
+          "Frame Count" : 0,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffer Count" : 0
+        },
+        "Total Duration (sec)" : 0.97870743274688721,
+        "End MCT Seconds" : 25898.752278874999,
+        "Presented Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 16.064499999629334,
+            "Average (ms)" : 17.436453089495835,
+            "Total (ms)" : 976.4413730117667,
+            "Max (ms)" : 60.12587499935762,
+            "Count" : 56,
+            "StdDev (ms)" : 5.7611301701769291
+          },
+          "Command Buffers Per Second" : 171.65497510168402,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 0.89195900000000006,
+            "Average (ms)" : 1.1137253749999998,
+            "Total (ms)" : 62.36862099999999,
+            "Max (ms)" : 1.15625,
+            "Count" : 56,
+            "StdDev (ms)" : 0.032295134574723036
+          },
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 0.0056249991757795215,
+            "Average (ms)" : 12.851176338894479,
+            "Total (ms)" : 719.66587497809087,
+            "Max (ms)" : 16.352750000805827,
+            "Count" : 56,
+            "StdDev (ms)" : 3.2245401964177978
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 64.670875002775574,
+            "Average (ms)" : 65.488393189882899,
+            "Total (ms)" : 3667.3500186334422,
+            "Max (ms)" : 81.9065006726305,
+            "Count" : 56,
+            "StdDev (ms)" : 2.2216578931547764
+          },
+          "FPS" : 57.218325033894672,
+          "Frame Count" : 56,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 16.425625337433303,
+            "Average (ms)" : 17.764435600643733,
+            "Total (ms)" : 994.808393636049,
+            "Max (ms)" : 60.545292337337742,
+            "Count" : 56,
+            "StdDev (ms)" : 5.7737414761732904
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 19.865541675244458,
+            "Average (ms)" : 46.12081943982308,
+            "Total (ms)" : 2582.7658886300924,
+            "Max (ms)" : 46.942750002926914,
+            "Count" : 56,
+            "StdDev (ms)" : 3.5460388183144116
+          },
+          "Detach Count" : 0,
+          "Command Buffer Count" : 168
+        },
+        "Duration MCT Seconds" : 0.97870743274688721,
+        "Time Active (sec)" : 0.97870743274688721,
+        "On-Glass Present Lateness Stats" : {
+          "Min (ms)" : 16.66674999796669,
+          "Average (ms)" : 16.666839394019917,
+          "Total (ms)" : 916.67616667109542,
+          "Max (ms)" : 16.666999999870313,
+          "Count" : 55,
+          "StdDev (ms)" : 6.0729087840397303e-05
+        },
+        "Start Date" : "2026-11-13T13:39:47.538Z",
+        "Frame-On-Glass Interval Stats" : {
+          "Min (ms)" : 16.666583331243601,
+          "Average (ms)" : 16.964363095277285,
+          "Total (ms)" : 950.00433333552792,
+          "Max (ms)" : 33.333500003209338,
+          "Count" : 56,
+          "StdDev (ms)" : 2.2072139714205909
+        },
+        "Start Mach Continuous Time" : 621546565715,
+        "Accumulated Interval Count" : 1,
+        "Start MCT Seconds" : 25897.773571458332,
+        "End Mach Continuous Time" : 621570054693,
+        "Duration MCT" : 23488978,
+        "End Date" : "2026-11-13T13:39:48.517Z"
+      }
+    }
+  ],
+  "States" : {
+
+  },
+  "Timestamp" : 1794577189.4097571,
+  "Process" : "X6Game-Mac-Shipping",
+  "Date" : "2026-11-13T13:39:49.410Z",
+  "Resource Usage" : {
+    "CPU User Time (Seconds)" : 4.4140185000000001,
+    "Disk Reads (MiB)" : 0.0546875,
+    "Peak Physical Footprint (MiB)" : 816.00228881835938,
+    "CPU Cycle Count" : 15389061486,
+    "CPU P-Core Cycle Count" : 9670512058,
+    "Disk Logical Writes (MiB)" : 6.0470771789550781,
+    "Physical Footprint (MiB)" : 743.98666381835938,
+    "Total Instruction Count" : 35059512245,
+    "CPU P-Core User Time (Seconds)" : 2.4358079166666666,
+    "Mach Continuous Time" : 621546571690,
+    "Date" : "2026-11-13T13:39:47.538Z",
+    "CPU Sys Time (Seconds)" : 1.5198132916666667,
+    "Metal Device Allocated Size (MiB)" : 320.109375,
+    "Disk Writes (MiB)" : 1.421875,
+    "CPU P-Core Sys Time (Seconds)" : 0.66556208333333333,
+    "Total P-Core Instruction Count" : 28041357088
+  },
+  "PID" : 17693
+}
+{
+  "Layers" : [
+    {
+      "Configuration" : {
+        "Duration MCT Seconds" : 5.0000348091125488,
+        "Start Date" : "2026-11-13T13:39:42.538Z",
+        "Duration MCT" : 120000835,
+        "Name" : "",
+        "Height (pixels)" : 2820,
+        "Start Mach Continuous Time" : 621426564879,
+        "End Date" : "2026-11-13T13:39:47.538Z",
+        "End MCT Seconds" : 25897.773571416663,
+        "MTL Pixel Format" : 0,
+        "Width (pixels)" : 5120,
+        "Start MCT Seconds" : 25892.773536625002,
+        "End Mach Continuous Time" : 621546565714,
+        "MTL Pixel Format Name" : "Invalid"
+      },
+      "Performance Stats" : {
+        "Client Present Lateness Stats" : {
+          "Min (ms)" : 3.7766666682728101,
+          "Average (ms)" : 11.74326602603497,
+          "Total (ms)" : 152.6624583384546,
+          "Max (ms)" : 54.213708332099486,
+          "Count" : 13,
+          "StdDev (ms)" : 16.995010310340039
+        },
+        "Skipped Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 456.30949999758741,
+            "Average (ms)" : 456.30949999758741,
+            "Total (ms)" : 456.30949999758741,
+            "Max (ms)" : 456.30949999758741,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffers Per Second" : 11.45488857477384,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 60.840707000000002,
+            "Average (ms)" : 60.840707000000002,
+            "Total (ms)" : 60.840707000000002,
+            "Max (ms)" : 60.840707000000002,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 0.0054583324526902288,
+            "Average (ms)" : 0.0054583324526902288,
+            "Total (ms)" : 0.0054583324526902288,
+            "Max (ms)" : 0.0054583324526902288,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 471.49383400756051,
+            "Average (ms)" : 471.49383400756051,
+            "Total (ms)" : 471.49383400756051,
+            "Max (ms)" : 471.49383400756051,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "FPS" : 1.6364126535391199,
+          "Frame Count" : 1,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 453.62537567416439,
+            "Average (ms)" : 453.62537567416439,
+            "Total (ms)" : 453.62537567416439,
+            "Max (ms)" : 453.62537567416439,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 13.544000008550938,
+            "Average (ms)" : 13.544000008550938,
+            "Total (ms)" : 13.544000008550938,
+            "Max (ms)" : 13.544000008550938,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "Detach Count" : 0,
+          "Command Buffer Count" : 7
+        },
+        "Total Duration (sec)" : 0.61109280586242676,
+        "End MCT Seconds" : 25899.704289875001,
+        "Presented Frame Stats" : {
+          "MetalFX Enabled Frames" : 18,
+          "Frame Count" : 20,
+          "FPS" : 32.728253070782401,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 7.9424570000000001,
+            "Average (ms)" : 10.12103935,
+            "Total (ms)" : 202.42078700000002,
+            "Max (ms)" : 15.943665999999999,
+            "Count" : 20,
+            "StdDev (ms)" : 2.0554443603574502
+          },
+          "Detach Count" : 0,
+          "MetalFX Frame Interpolator Enabled Frames" : 0,
+          "MetalFX Auto Exposure Enabled Frames" : 0,
+          "Metal FX Temporal Scaling Frames" : 18,
+          "Metal FX Denoising Scaling Frames" : 0,
+          "Command Buffer Count" : 120,
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 0.0020833322196267545,
+            "Average (ms)" : 5.1110083330058842,
+            "Total (ms)" : 102.22016666011768,
+            "Max (ms)" : 47.920708333549555,
+            "Count" : 20,
+            "StdDev (ms)" : 11.037404585144808
+          },
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 10.276625002006767,
+            "Average (ms)" : 26.823218549725425,
+            "Total (ms)" : 536.4643709945085,
+            "Max (ms)" : 52.038750000065193,
+            "Count" : 20,
+            "StdDev (ms)" : 11.068231186231168
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 16.001625004719244,
+            "Average (ms)" : 24.031554505381791,
+            "Total (ms)" : 480.63109010763583,
+            "Max (ms)" : 39.637584002775839,
+            "Count" : 20,
+            "StdDev (ms)" : 7.4904274576805285
+          },
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 15.456125005584909,
+            "Average (ms)" : 33.38895865563245,
+            "Total (ms)" : 667.779173112649,
+            "Max (ms)" : 62.394667336775456,
+            "Count" : 20,
+            "StdDev (ms)" : 13.116471102555339
+          },
+          "MetalFX Exposure Stats" : {
+            "Total" : 0,
+            "StdDev" : 0,
+            "Max" : 0,
+            "Count" : 0,
+            "Average" : 0,
+            "Min" : 0,
+            "Unit" : ""
+          },
+          "Command Buffers Per Second" : 196.36951842469438,
+          "Metal FX Spatial Scaling Frames" : 0,
+          "Metal FX Scaling Ratio Stats" : {
+            "Total" : 2.8800000000000008,
+            "StdDev" : 1.756118687953918e-09,
+            "Max" : 0.16,
+            "Count" : 18,
+            "Average" : 0.16000000000000003,
+            "Min" : 0.16,
+            "Unit" : "count"
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 44.908167339599459,
+            "Average (ms)" : 66.69967115522013,
+            "Total (ms)" : 1333.9934231044026,
+            "Max (ms)" : 99.879625671746908,
+            "Count" : 20,
+            "StdDev (ms)" : 10.949736084452912
+          }
+        },
+        "Duration MCT Seconds" : 0.61109280586242676,
+        "Time Active (sec)" : 0.61109280586242676,
+        "On-Glass Present Lateness Stats" : {
+          "Min (ms)" : 16.666791667375946,
+          "Average (ms)" : 19.298530702240225,
+          "Total (ms)" : 366.67208334256429,
+          "Max (ms)" : 66.667166665865807,
+          "Count" : 19,
+          "StdDev (ms)" : 11.164894568701657
+        },
+        "Start Date" : "2026-11-13T13:39:48.858Z",
+        "Frame-On-Glass Interval Stats" : {
+          "Min (ms)" : 16.666541665472323,
+          "Average (ms)" : 49.166889583284501,
+          "Total (ms)" : 983.33779166569002,
+          "Max (ms)" : 466.66887499668519,
+          "Count" : 20,
+          "StdDev (ms)" : 96.245949536348263
+        },
+        "Start Mach Continuous Time" : 621578236729,
+        "Accumulated Interval Count" : 1,
+        "Start MCT Seconds" : 25899.093197041664,
+        "End Mach Continuous Time" : 621592902957,
+        "Duration MCT" : 14666228,
+        "End Date" : "2026-11-13T13:39:49.469Z"
+      }
+    }
+  ],
+  "States" : {
+
+  },
+  "Timestamp" : 1794577190.4095809,
+  "Process" : "X6Game-Mac-Shipping",
+  "Date" : "2026-11-13T13:39:50.410Z",
+  "Resource Usage" : {
+    "Metal Device Allocated Size (MiB)" : 320.109375,
+    "CPU User Time (Seconds)" : 4.4140185000000001,
+    "Total P-Core Instruction Count" : 28041357088,
+    "Peak Physical Footprint (MiB)" : 816.00228881835938,
+    "Mach Continuous Time" : 621546571690,
+    "CPU P-Core User Time (Seconds)" : 2.4358079166666666,
+    "CPU P-Core Sys Time (Seconds)" : 0.66556208333333333,
+    "CPU Sys Time (Seconds)" : 1.5198132916666667,
+    "CPU Cycle Count" : 15389061486,
+    "CPU P-Core Cycle Count" : 9670512058,
+    "Total Instruction Count" : 35059512245,
+    "Disk Logical Writes (MiB)" : 6.0470771789550781,
+    "Date" : "2026-11-13T13:39:47.538Z",
+    "Disk Writes (MiB)" : 1.421875,
+    "Disk Reads (MiB)" : 0.0546875,
+    "Physical Footprint (MiB)" : 743.98666381835938
+  },
+  "PID" : 17693
+}
+{
+  "Layers" : [
+    {
+      "Configuration" : {
+        "Width (pixels)" : 5120,
+        "End Date" : "2026-11-13T13:39:47.538Z",
+        "Name" : "",
+        "Height (pixels)" : 2820,
+        "MTL Pixel Format" : 0,
+        "Start Date" : "2026-11-13T13:39:42.538Z",
+        "Start Mach Continuous Time" : 621426564879,
+        "Duration MCT" : 120000835,
+        "End MCT Seconds" : 25897.773571416663,
+        "Duration MCT Seconds" : 5.0000348091125488,
+        "End Mach Continuous Time" : 621546565714,
+        "Start MCT Seconds" : 25892.773536625002,
+        "MTL Pixel Format Name" : "Invalid"
+      },
+      "Performance Stats" : {
+        "Time Active (sec)" : 0.99347043037414551,
+        "Frame-On-Glass Interval Stats" : {
+          "Min (ms)" : 16.666666666424135,
+          "Average (ms)" : 33.333485632189472,
+          "Total (ms)" : 966.67108333349472,
+          "Max (ms)" : 50.000291666947305,
+          "Count" : 29,
+          "StdDev (ms)" : 4.3769193935677793
+        },
+        "Duration MCT" : 23843291,
+        "Start Mach Continuous Time" : 621592902958,
+        "Accumulated Interval Count" : 1,
+        "Start MCT Seconds" : 25899.704289916663,
+        "Skipped Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffers Per Second" : 0,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "FPS" : 0,
+          "Frame Count" : 0,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffer Count" : 0
+        },
+        "End Date" : "2026-11-13T13:39:50.462Z",
+        "Presented Frame Stats" : {
+          "MetalFX Enabled Frames" : 28,
+          "Frame Count" : 29,
+          "FPS" : 29.190602068627715,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 9.3893339999999998,
+            "Average (ms)" : 10.824205275862068,
+            "Total (ms)" : 313.90195299999999,
+            "Max (ms)" : 14.092416,
+            "Count" : 29,
+            "StdDev (ms)" : 1.3474279642760374
+          },
+          "Detach Count" : 0,
+          "MetalFX Frame Interpolator Enabled Frames" : 0,
+          "MetalFX Auto Exposure Enabled Frames" : 0,
+          "Metal FX Temporal Scaling Frames" : 28,
+          "Metal FX Denoising Scaling Frames" : 0,
+          "Command Buffer Count" : 174,
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 0.0024583314370829612,
+            "Average (ms)" : 0.0042241379811332139,
+            "Total (ms)" : 0.1225000014528632,
+            "Max (ms)" : 0.007708331395406276,
+            "Count" : 29,
+            "StdDev (ms)" : 0.0011471799412983079
+          },
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 11.374959001841489,
+            "Average (ms)" : 33.436949690001022,
+            "Total (ms)" : 969.67154101002961,
+            "Max (ms)" : 58.387625002069399,
+            "Count" : 29,
+            "StdDev (ms)" : 6.5135970376396903
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 9.1879583378613461,
+            "Average (ms)" : 17.66162236150382,
+            "Total (ms)" : 512.18704848361074,
+            "Max (ms)" : 20.410417339007836,
+            "Count" : 29,
+            "StdDev (ms)" : 2.3387240256945483
+          },
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 7.7627086720895022,
+            "Average (ms)" : 35.041629671844746,
+            "Total (ms)" : 1016.2072604834976,
+            "Max (ms)" : 60.624125002505025,
+            "Count" : 29,
+            "StdDev (ms)" : 7.0268806587922201
+          },
+          "MetalFX Exposure Stats" : {
+            "Total" : 0,
+            "StdDev" : 0,
+            "Max" : 0,
+            "Count" : 0,
+            "Average" : 0,
+            "Min" : 0,
+            "Unit" : ""
+          },
+          "Command Buffers Per Second" : 175.1436124117663,
+          "Metal FX Spatial Scaling Frames" : 0,
+          "Metal FX Scaling Ratio Stats" : {
+            "Total" : 4.4800000000000013,
+            "StdDev" : 0,
+            "Max" : 0.16,
+            "Count" : 28,
+            "Average" : 0.16000000000000006,
+            "Min" : 0.16,
+            "Unit" : "count"
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 36.348417004774092,
+            "Average (ms)" : 62.64983225841646,
+            "Total (ms)" : 1816.8451354940773,
+            "Max (ms)" : 78.557333337812452,
+            "Count" : 29,
+            "StdDev (ms)" : 5.7964285003764866
+          }
+        },
+        "Client Present Lateness Stats" : {
+          "Min (ms)" : 4.3819583333970513,
+          "Average (ms)" : 6.1809880952361187,
+          "Total (ms)" : 173.06766666661133,
+          "Max (ms)" : 32.067249998362968,
+          "Count" : 28,
+          "StdDev (ms)" : 5.0078213897778454
+        },
+        "Total Duration (sec)" : 0.99347043037414551,
+        "End Mach Continuous Time" : 621616746249,
+        "Start Date" : "2026-11-13T13:39:49.469Z",
+        "On-Glass Present Lateness Stats" : {
+          "Min (ms)" : 16.666791663737968,
+          "Average (ms)" : 17.262156250191246,
+          "Total (ms)" : 483.34037500535487,
+          "Max (ms)" : 33.333750001474982,
+          "Count" : 28,
+          "StdDev (ms)" : 3.092979660164787
+        },
+        "End MCT Seconds" : 25900.697760374998,
+        "Duration MCT Seconds" : 0.99347043037414551
+      }
+    }
+  ],
+  "States" : {
+
+  },
+  "Timestamp" : 1794577191.4092851,
+  "Process" : "X6Game-Mac-Shipping",
+  "Date" : "2026-11-13T13:39:51.409Z",
+  "Resource Usage" : {
+    "Total P-Core Instruction Count" : 28041357088,
+    "CPU P-Core Sys Time (Seconds)" : 0.66556208333333333,
+    "Total Instruction Count" : 35059512245,
+    "CPU Cycle Count" : 15389061486,
+    "CPU P-Core Cycle Count" : 9670512058,
+    "CPU P-Core User Time (Seconds)" : 2.4358079166666666,
+    "Mach Continuous Time" : 621546571690,
+    "CPU Sys Time (Seconds)" : 1.5198132916666667,
+    "Disk Logical Writes (MiB)" : 6.0470771789550781,
+    "Disk Reads (MiB)" : 0.0546875,
+    "Physical Footprint (MiB)" : 743.98666381835938,
+    "Disk Writes (MiB)" : 1.421875,
+    "Peak Physical Footprint (MiB)" : 816.00228881835938,
+    "Metal Device Allocated Size (MiB)" : 320.109375,
+    "CPU User Time (Seconds)" : 4.4140185000000001,
+    "Date" : "2026-11-13T13:39:47.538Z"
+  },
+  "PID" : 17693
+}
+{
+  "Layers" : [
+    {
+      "Configuration" : {
+        "Width (pixels)" : 5120,
+        "End Date" : "2026-11-13T13:39:47.538Z",
+        "Name" : "",
+        "Height (pixels)" : 2820,
+        "MTL Pixel Format" : 0,
+        "Start Date" : "2026-11-13T13:39:42.538Z",
+        "Start Mach Continuous Time" : 621426564879,
+        "Duration MCT" : 120000835,
+        "End MCT Seconds" : 25897.773571416663,
+        "Duration MCT Seconds" : 5.0000348091125488,
+        "End Mach Continuous Time" : 621546565714,
+        "Start MCT Seconds" : 25892.773536625002,
+        "MTL Pixel Format Name" : "Invalid"
+      },
+      "Performance Stats" : {
+        "Time Active (sec)" : 1.013728141784668,
+        "Frame-On-Glass Interval Stats" : {
+          "Min (ms)" : 16.666750001604669,
+          "Average (ms)" : 33.333487500021874,
+          "Total (ms)" : 666.66975000043749,
+          "Max (ms)" : 50.000208331766771,
+          "Count" : 20,
+          "StdDev (ms)" : 7.4535785586708885
+        },
+        "Duration MCT" : 24329474,
+        "Start Mach Continuous Time" : 621616746250,
+        "Accumulated Interval Count" : 1,
+        "Start MCT Seconds" : 25900.697760416664,
+        "Skipped Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffers Per Second" : 0,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "FPS" : 0,
+          "Frame Count" : 0,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffer Count" : 0
+        },
+        "End Date" : "2026-11-13T13:39:51.476Z",
+        "Presented Frame Stats" : {
+          "MetalFX Enabled Frames" : 20,
+          "Frame Count" : 20,
+          "FPS" : 19.729155357954262,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 9.4247910000000008,
+            "Average (ms)" : 10.57597305,
+            "Total (ms)" : 211.51946100000001,
+            "Max (ms)" : 13.526375,
+            "Count" : 20,
+            "StdDev (ms)" : 1.2635264686566168
+          },
+          "Detach Count" : 0,
+          "MetalFX Frame Interpolator Enabled Frames" : 0,
+          "MetalFX Auto Exposure Enabled Frames" : 0,
+          "Metal FX Temporal Scaling Frames" : 20,
+          "Metal FX Denoising Scaling Frames" : 0,
+          "Command Buffer Count" : 120,
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 0.0018333339539822191,
+            "Average (ms)" : 0.0048270827392116189,
+            "Total (ms)" : 0.096541654784232378,
+            "Max (ms)" : 0.0088749984570313245,
+            "Count" : 20,
+            "StdDev (ms)" : 0.0016777894472401566
+          },
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 16.286334001051728,
+            "Average (ms)" : 33.451389849869884,
+            "Total (ms)" : 669.02779699739767,
+            "Max (ms)" : 50.350499997875886,
+            "Count" : 20,
+            "StdDev (ms)" : 7.6698653261212826
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 15.398000003187917,
+            "Average (ms)" : 18.644685488652613,
+            "Total (ms)" : 372.89370977305225,
+            "Max (ms)" : 20.601166670530802,
+            "Count" : 20,
+            "StdDev (ms)" : 1.2880477343029382
+          },
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 17.95358400704572,
+            "Average (ms)" : 35.03433585538005,
+            "Total (ms)" : 700.686717107601,
+            "Max (ms)" : 51.496750005753711,
+            "Count" : 20,
+            "StdDev (ms)" : 7.1516228343570232
+          },
+          "MetalFX Exposure Stats" : {
+            "Total" : 0,
+            "StdDev" : 0,
+            "Max" : 0,
+            "Count" : 0,
+            "Average" : 0,
+            "Min" : 0,
+            "Unit" : ""
+          },
+          "Command Buffers Per Second" : 118.37493214772557,
+          "Metal FX Spatial Scaling Frames" : 0,
+          "Metal FX Scaling Ratio Stats" : {
+            "Total" : 3.2000000000000006,
+            "StdDev" : 0,
+            "Max" : 0.16,
+            "Count" : 20,
+            "Average" : 0.16000000000000003,
+            "Min" : 0.16,
+            "Unit" : "count"
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 47.201250672515016,
+            "Average (ms)" : 63.398212938591314,
+            "Total (ms)" : 1267.9642587718263,
+            "Max (ms)" : 80.447625005035661,
+            "Count" : 20,
+            "StdDev (ms)" : 7.2494205848431967
+          }
+        },
+        "Client Present Lateness Stats" : {
+          "Min (ms)" : 3.3988333343586419,
+          "Average (ms)" : 5.8031020829730551,
+          "Total (ms)" : 116.0620416594611,
+          "Max (ms)" : 21.049458333436633,
+          "Count" : 20,
+          "StdDev (ms)" : 3.5472787413249809
+        },
+        "Total Duration (sec)" : 1.013728141784668,
+        "End Mach Continuous Time" : 621641075724,
+        "Start Date" : "2026-11-13T13:39:50.462Z",
+        "On-Glass Present Lateness Stats" : {
+          "Min (ms)" : 16.666833333147224,
+          "Average (ms)" : 17.500270833261311,
+          "Total (ms)" : 350.00541666522622,
+          "Max (ms)" : 33.33362500052317,
+          "Count" : 20,
+          "StdDev (ms)" : 3.632420566329956
+        },
+        "End MCT Seconds" : 25901.711488500001,
+        "Duration MCT Seconds" : 1.013728141784668
+      }
+    }
+  ],
+  "States" : {
+
+  },
+  "Timestamp" : 1794577192.4093671,
+  "Process" : "X6Game-Mac-Shipping",
+  "Date" : "2026-11-13T13:39:52.409Z",
+  "Resource Usage" : {
+    "Total P-Core Instruction Count" : 28041357088,
+    "CPU P-Core Sys Time (Seconds)" : 0.66556208333333333,
+    "Total Instruction Count" : 35059512245,
+    "CPU Cycle Count" : 15389061486,
+    "CPU P-Core Cycle Count" : 9670512058,
+    "CPU P-Core User Time (Seconds)" : 2.4358079166666666,
+    "Mach Continuous Time" : 621546571690,
+    "CPU Sys Time (Seconds)" : 1.5198132916666667,
+    "Disk Logical Writes (MiB)" : 6.0470771789550781,
+    "Disk Reads (MiB)" : 0.0546875,
+    "Physical Footprint (MiB)" : 743.98666381835938,
+    "Disk Writes (MiB)" : 1.421875,
+    "Peak Physical Footprint (MiB)" : 816.00228881835938,
+    "Metal Device Allocated Size (MiB)" : 320.109375,
+    "CPU User Time (Seconds)" : 4.4140185000000001,
+    "Date" : "2026-11-13T13:39:47.538Z"
+  },
+  "PID" : 17693
+}
+{
+  "Layers" : [
+    {
+      "Configuration" : {
+        "Width (pixels)" : 5120,
+        "End Date" : "2026-11-13T13:39:47.538Z",
+        "Name" : "",
+        "Height (pixels)" : 2820,
+        "MTL Pixel Format" : 0,
+        "Start Date" : "2026-11-13T13:39:42.538Z",
+        "Start Mach Continuous Time" : 621426564879,
+        "Duration MCT" : 120000835,
+        "End MCT Seconds" : 25897.773571416663,
+        "Duration MCT Seconds" : 5.0000348091125488,
+        "End Mach Continuous Time" : 621546565714,
+        "Start MCT Seconds" : 25892.773536625002,
+        "MTL Pixel Format Name" : "Invalid"
+      },
+      "Performance Stats" : {
+        "Time Active (sec)" : 1.0391954183578491,
+        "Frame-On-Glass Interval Stats" : {
+          "Min (ms)" : 16.666708335833391,
+          "Average (ms)" : 120.83389062490824,
+          "Total (ms)" : 966.67112499926588,
+          "Max (ms)" : 416.66862499914714,
+          "Count" : 8,
+          "StdDev (ms)" : 152.69639292385125
+        },
+        "Duration MCT" : 24940691,
+        "Start Mach Continuous Time" : 621641118369,
+        "Accumulated Interval Count" : 1,
+        "Start MCT Seconds" : 25901.713265375001,
+        "Skipped Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffers Per Second" : 0,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "FPS" : 0,
+          "Frame Count" : 0,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffer Count" : 0
+        },
+        "End Date" : "2026-11-13T13:39:52.517Z",
+        "Presented Frame Stats" : {
+          "MetalFX Enabled Frames" : 8,
+          "Frame Count" : 8,
+          "FPS" : 7.6982633474671296,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 9.5145409999999995,
+            "Average (ms)" : 10.585796624999999,
+            "Total (ms)" : 84.686372999999989,
+            "Max (ms)" : 13.501373000000001,
+            "Count" : 8,
+            "StdDev (ms)" : 1.6044420703763356
+          },
+          "Detach Count" : 0,
+          "MetalFX Frame Interpolator Enabled Frames" : 0,
+          "MetalFX Auto Exposure Enabled Frames" : 0,
+          "Metal FX Temporal Scaling Frames" : 8,
+          "Metal FX Denoising Scaling Frames" : 0,
+          "Command Buffer Count" : 48,
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 0.002833334292517975,
+            "Average (ms)" : 0.0039791666495148093,
+            "Total (ms)" : 0.031833333196118474,
+            "Max (ms)" : 0.0059166668506804854,
+            "Count" : 8,
+            "StdDev (ms)" : 0.0010994396719027784
+          },
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 18.628499998158077,
+            "Average (ms)" : 29.147963625746343,
+            "Total (ms)" : 233.18370900597074,
+            "Max (ms)" : 38.023750003048917,
+            "Count" : 8,
+            "StdDev (ms)" : 6.7636489424215229
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 8.43929167240276,
+            "Average (ms)" : 18.801807463660225,
+            "Total (ms)" : 150.4144597092818,
+            "Max (ms)" : 23.897125003713882,
+            "Count" : 8,
+            "StdDev (ms)" : 4.3657924028785375
+          },
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 31.146375338721555,
+            "Average (ms)" : 122.28055783725722,
+            "Total (ms)" : 978.24446269805776,
+            "Max (ms)" : 414.75187533796998,
+            "Count" : 8,
+            "StdDev (ms)" : 151.34983800451204
+          },
+          "MetalFX Exposure Stats" : {
+            "Total" : 0,
+            "StdDev" : 0,
+            "Max" : 0,
+            "Count" : 0,
+            "Average" : 0,
+            "Min" : 0,
+            "Unit" : ""
+          },
+          "Command Buffers Per Second" : 46.189580084802778,
+          "Metal FX Spatial Scaling Frames" : 0,
+          "Metal FX Scaling Ratio Stats" : {
+            "Total" : 1.28,
+            "StdDev" : 1.862645149230957e-09,
+            "Max" : 0.16,
+            "Count" : 8,
+            "Average" : 0.16,
+            "Min" : 0.16,
+            "Unit" : "count"
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 48.88300067250384,
+            "Average (ms)" : 150.92213596335569,
+            "Total (ms)" : 1207.3770877068455,
+            "Max (ms)" : 445.73483367275912,
+            "Count" : 8,
+            "StdDev (ms)" : 152.55653371910932
+          }
+        },
+        "Client Present Lateness Stats" : {
+          "Min (ms)" : 2.3504999990109354,
+          "Average (ms)" : 3.5548611103877192,
+          "Total (ms)" : 21.329166662326315,
+          "Max (ms)" : 4.9951666660490446,
+          "Count" : 6,
+          "StdDev (ms)" : 0.80488228162559328
+        },
+        "Total Duration (sec)" : 1.0391954183578491,
+        "End Mach Continuous Time" : 621666059060,
+        "Start Date" : "2026-11-13T13:39:51.478Z",
+        "On-Glass Present Lateness Stats" : {
+          "Min (ms)" : 16.666708332195412,
+          "Average (ms)" : 16.666952380806574,
+          "Total (ms)" : 116.66866666564601,
+          "Max (ms)" : 16.667333333316492,
+          "Count" : 7,
+          "StdDev (ms)" : 0.00019723930225268207
+        },
+        "End MCT Seconds" : 25902.752460833333,
+        "Duration MCT Seconds" : 1.0391954183578491
+      }
+    }
+  ],
+  "States" : {
+
+  },
+  "Timestamp" : 1794577193.4093421,
+  "Process" : "X6Game-Mac-Shipping",
+  "Date" : "2026-11-13T13:39:53.409Z",
+  "Resource Usage" : {
+    "Total P-Core Instruction Count" : 28041357088,
+    "CPU P-Core Sys Time (Seconds)" : 0.66556208333333333,
+    "Total Instruction Count" : 35059512245,
+    "CPU Cycle Count" : 15389061486,
+    "CPU P-Core Cycle Count" : 9670512058,
+    "CPU P-Core User Time (Seconds)" : 2.4358079166666666,
+    "Mach Continuous Time" : 621546571690,
+    "CPU Sys Time (Seconds)" : 1.5198132916666667,
+    "Disk Logical Writes (MiB)" : 6.0470771789550781,
+    "Disk Reads (MiB)" : 0.0546875,
+    "Physical Footprint (MiB)" : 743.98666381835938,
+    "Disk Writes (MiB)" : 1.421875,
+    "Peak Physical Footprint (MiB)" : 816.00228881835938,
+    "Metal Device Allocated Size (MiB)" : 320.109375,
+    "CPU User Time (Seconds)" : 4.4140185000000001,
+    "Date" : "2026-11-13T13:39:47.538Z"
+  },
+  "PID" : 17693
+}
+{
+  "Layers" : [
+    {
+      "Performance Stats" : {
+        "Time Active (sec)" : 0.76728636026382446,
+        "Frame-On-Glass Interval Stats" : {
+          "Min (ms)" : 16.666625000652857,
+          "Average (ms)" : 83.33372321430943,
+          "Total (ms)" : 1166.672125000332,
+          "Max (ms)" : 716.67008333315607,
+          "Count" : 14,
+          "StdDev (ms)" : 176.38426468957471
+        },
+        "Duration MCT" : 18414872,
+        "Start Mach Continuous Time" : 621671645198,
+        "Accumulated Interval Count" : 1,
+        "Start MCT Seconds" : 25902.985216583333,
+        "Skipped Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffers Per Second" : 0,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "FPS" : 0,
+          "Frame Count" : 0,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0,
+            "Total (ms)" : 0,
+            "Max (ms)" : 0,
+            "Count" : 0,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffer Count" : 0
+        },
+        "End Date" : "2026-11-13T13:39:53.517Z",
+        "Presented Frame Stats" : {
+          "MetalFX Enabled Frames" : 13,
+          "Frame Count" : 14,
+          "FPS" : 18.246121298424004,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 9.4293320000000005,
+            "Average (ms)" : 11.002654714285717,
+            "Total (ms)" : 154.03716600000004,
+            "Max (ms)" : 15.760206999999998,
+            "Count" : 14,
+            "StdDev (ms)" : 1.8120373437628572
+          },
+          "Detach Count" : 0,
+          "MetalFX Frame Interpolator Enabled Frames" : 0,
+          "MetalFX Auto Exposure Enabled Frames" : 0,
+          "Metal FX Temporal Scaling Frames" : 13,
+          "Metal FX Denoising Scaling Frames" : 0,
+          "Command Buffer Count" : 84,
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 0.0012083328329026699,
+            "Average (ms)" : 0.0039285714592551813,
+            "Total (ms)" : 0.055000000429572538,
+            "Max (ms)" : 0.0069166671892162412,
+            "Count" : 14,
+            "StdDev (ms)" : 0.0014187161601082309
+          },
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 11.425916000007419,
+            "Average (ms)" : 33.102606999818818,
+            "Total (ms)" : 463.43649799746345,
+            "Max (ms)" : 76.559666002140148,
+            "Count" : 14,
+            "StdDev (ms)" : 14.691937863467114
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 8.0490840082347859,
+            "Average (ms)" : 16.501232433906157,
+            "Total (ms)" : 231.01725407468621,
+            "Max (ms)" : 26.765375670947833,
+            "Count" : 14,
+            "StdDev (ms)" : 4.3907451672297571
+          },
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 7.628375336935278,
+            "Average (ms)" : 85.135833648174795,
+            "Total (ms)" : 1191.9016710744472,
+            "Max (ms)" : 722.49337533867219,
+            "Count" : 14,
+            "StdDev (ms)" : 177.34703602781113
+          },
+          "MetalFX Exposure Stats" : {
+            "Total" : 0,
+            "StdDev" : 0,
+            "Max" : 0,
+            "Count" : 0,
+            "Average" : 0,
+            "Min" : 0,
+            "Unit" : ""
+          },
+          "Command Buffers Per Second" : 109.47672779054402,
+          "Metal FX Spatial Scaling Frames" : 0,
+          "Metal FX Scaling Ratio Stats" : {
+            "Total" : 2.0799999999999996,
+            "StdDev" : 4.1328385191055324e-09,
+            "Max" : 0.16,
+            "Count" : 13,
+            "Average" : 0.15999999999999998,
+            "Min" : 0.16,
+            "Unit" : "count"
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 47.451958671445027,
+            "Average (ms)" : 111.88441400580425,
+            "Total (ms)" : 1566.3817960812594,
+            "Max (ms)" : 746.49691700687981,
+            "Count" : 14,
+            "StdDev (ms)" : 176.5174493668427
+          }
+        },
+        "Client Present Lateness Stats" : {
+          "Min (ms)" : 3.4414999972796068,
+          "Average (ms)" : 5.8587812491168734,
+          "Total (ms)" : 23.435124996467493,
+          "Max (ms)" : 11.280208331299946,
+          "Count" : 4,
+          "StdDev (ms)" : 3.1542920916595065
+        },
+        "Total Duration (sec)" : 0.76728636026382446,
+        "End Mach Continuous Time" : 621690060070,
+        "Start Date" : "2026-11-13T13:39:52.750Z",
+        "On-Glass Present Lateness Stats" : {
+          "Min (ms)" : 16.666874998918502,
+          "Average (ms)" : 16.666966667253291,
+          "Total (ms)" : 83.334833336266456,
+          "Max (ms)" : 16.667041665641591,
+          "Count" : 5,
+          "StdDev (ms)" : 5.5277741151021604e-05
+        },
+        "End MCT Seconds" : 25903.752502916665,
+        "Duration MCT Seconds" : 0.76728636026382446
+      },
+      "Configuration" : {
+        "Width (pixels)" : 5120,
+        "End Date" : "2026-11-13T13:39:53.517Z",
+        "Name" : "",
+        "Height (pixels)" : 2820,
+        "MTL Pixel Format" : 0,
+        "Start Date" : "2026-11-13T13:39:42.538Z",
+        "Start Mach Continuous Time" : 621426564879,
+        "Duration MCT" : 263495191,
+        "End MCT Seconds" : 25903.752502916665,
+        "Duration MCT Seconds" : 10.97896671295166,
+        "End Mach Continuous Time" : 621690060070,
+        "Start MCT Seconds" : 25892.773536625002,
+        "MTL Pixel Format Name" : "Invalid"
+      }
+    }
+  ],
+  "States" : {
+
+  },
+  "Timestamp" : 1794577194.408551,
+  "Process" : "X6Game-Mac-Shipping",
+  "Date" : "2026-11-13T13:39:54.409Z",
+  "Resource Usage" : {
+    "Total P-Core Instruction Count" : 58107952751,
+    "CPU P-Core Sys Time (Seconds)" : 1.4069597083333334,
+    "Total Instruction Count" : 65955340785,
+    "CPU Cycle Count" : 29014076710,
+    "CPU P-Core Cycle Count" : 22606141794,
+    "CPU P-Core User Time (Seconds)" : 6.1134464583333337,
+    "Mach Continuous Time" : 621690063394,
+    "CPU Sys Time (Seconds)" : 2.3568547500000001,
+    "Disk Logical Writes (MiB)" : 8.8580465316772461,
+    "Disk Reads (MiB)" : 32.3359375,
+    "Physical Footprint (MiB)" : 2441.9720230102539,
+    "Disk Writes (MiB)" : 2.56640625,
+    "Peak Physical Footprint (MiB)" : 2473.9251480102539,
+    "Metal Device Allocated Size (MiB)" : 1471.515625,
+    "CPU User Time (Seconds)" : 8.3235746666666675,
+    "Date" : "2026-11-13T13:39:53.517Z"
+  },
+  "PID" : 17693
+}
+{
+  "Layers" : [
+    {
+      "Configuration" : {
+        "Width (pixels)" : 5120,
+        "End Date" : "2026-11-13T13:39:53.517Z",
+        "Name" : "",
+        "Height (pixels)" : 2820,
+        "MTL Pixel Format" : 0,
+        "Start Date" : "2026-11-13T13:39:42.538Z",
+        "Start Mach Continuous Time" : 621426564879,
+        "Duration MCT" : 263495191,
+        "End MCT Seconds" : 25903.752502916665,
+        "Duration MCT Seconds" : 10.97896671295166,
+        "End Mach Continuous Time" : 621690060070,
+        "Start MCT Seconds" : 25892.773536625002,
+        "MTL Pixel Format Name" : "Invalid"
+      },
+      "Performance Stats" : {
+        "Time Active (sec)" : 0.15632882714271545,
+        "Frame-On-Glass Interval Stats" : {
+          "Min (ms)" : 0,
+          "Average (ms)" : 0,
+          "Total (ms)" : 0,
+          "Max (ms)" : 0,
+          "Count" : 0,
+          "StdDev (ms)" : 0
+        },
+        "Duration MCT" : 3751892,
+        "Start Mach Continuous Time" : 621709275687,
+        "Accumulated Interval Count" : 1,
+        "Start MCT Seconds" : 25904.553153624998,
+        "Skipped Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 1.1790833341365214,
+            "Total (ms)" : 3.5372500024095643,
+            "Max (ms)" : 3.5372500024095643,
+            "Count" : 3,
+            "StdDev (ms)" : 1.6674756423039563
+          },
+          "Command Buffers Per Second" : 12.793545736604058,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 0,
+            "Average (ms)" : 0.90281966666666669,
+            "Total (ms)" : 2.7084589999999999,
+            "Max (ms)" : 2.7084589999999999,
+            "Count" : 3,
+            "StdDev (ms)" : 1.2767798169771567
+          },
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 0.0022916683519724756,
+            "Average (ms)" : 0.0070555567314537866,
+            "Total (ms)" : 0.021166670194361359,
+            "Max (ms)" : 0.012250002328073606,
+            "Count" : 3,
+            "StdDev (ms)" : 0.0040768565122992397
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 15.794000006280839,
+            "Average (ms)" : 36.960833336100528,
+            "Total (ms)" : 110.88250000830158,
+            "Max (ms)" : 55.942333336133743,
+            "Count" : 3,
+            "StdDev (ms)" : 16.463169573585585
+          },
+          "FPS" : 19.190318604906086,
+          "Frame Count" : 3,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 15.77916667520185,
+            "Average (ms)" : 36.946236113484098,
+            "Total (ms)" : 110.83870834045229,
+            "Max (ms)" : 55.921999999554828,
+            "Count" : 3,
+            "StdDev (ms)" : 16.461331089233756
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 2.2206250032468233,
+            "Average (ms)" : 2.2206250032468233,
+            "Total (ms)" : 6.66187500974047,
+            "Max (ms)" : 2.2206250032468233,
+            "Count" : 3,
+            "StdDev (ms)" : 0
+          },
+          "Detach Count" : 0,
+          "Command Buffer Count" : 2
+        },
+        "End Date" : "2026-11-13T13:39:54.474Z",
+        "Presented Frame Stats" : {
+          "End-to-end Walltime Stats (GPU)" : {
+            "Min (ms)" : 37.125416001799749,
+            "Average (ms)" : 37.125416001799749,
+            "Total (ms)" : 37.125416001799749,
+            "Max (ms)" : 37.125416001799749,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "Command Buffers Per Second" : 63.96772868302029,
+          "On-GPU Walltime Stats" : {
+            "Min (ms)" : 11.436332,
+            "Average (ms)" : 11.436332,
+            "Total (ms)" : 11.436332,
+            "Max (ms)" : 11.436332,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "Next Drawable Wait Walltime Stats" : {
+            "Min (ms)" : 0.008416664059041068,
+            "Average (ms)" : 0.008416664059041068,
+            "Total (ms)" : 0.008416664059041068,
+            "Max (ms)" : 0.008416664059041068,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "End-to-end Walltime Stats (Total)" : {
+            "Min (ms)" : 58.832208338571945,
+            "Average (ms)" : 58.832208338571945,
+            "Total (ms)" : 58.832208338571945,
+            "Max (ms)" : 58.832208338571945,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "FPS" : 6.3967728683020288,
+          "Frame Count" : 1,
+          "End-to-end Walltime Stats (CPU)" : {
+            "Min (ms)" : 35.685625003679888,
+            "Average (ms)" : 35.685625003679888,
+            "Total (ms)" : 35.685625003679888,
+            "Max (ms)" : 35.685625003679888,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "GPU Done-to-Completion Walltime Stats" : {
+            "Min (ms)" : 15.749667338241125,
+            "Average (ms)" : 15.749667338241125,
+            "Total (ms)" : 15.749667338241125,
+            "Max (ms)" : 15.749667338241125,
+            "Count" : 1,
+            "StdDev (ms)" : 0
+          },
+          "Detach Count" : 0,
+          "Command Buffer Count" : 10
+        },
+        "Client Present Lateness Stats" : {
+          "Min (ms)" : 30.648333333374467,
+          "Average (ms)" : 37.242437500026426,
+          "Total (ms)" : 74.484875000052853,
+          "Max (ms)" : 43.836541666678386,
+          "Count" : 2,
+          "StdDev (ms)" : 6.5941041666519498
+        },
+        "Total Duration (sec)" : 0.15632882714271545,
+        "End Mach Continuous Time" : 621713027579,
+        "Start Date" : "2026-11-13T13:39:54.318Z",
+        "On-Glass Present Lateness Stats" : {
+          "Min (ms)" : 0,
+          "Average (ms)" : 0,
+          "Total (ms)" : 0,
+          "Max (ms)" : 0,
+          "Count" : 0,
+          "StdDev (ms)" : 0
+        },
+        "End MCT Seconds" : 25904.709482458333,
+        "Duration MCT Seconds" : 0.15632882714271545
+      }
+    }
+  ],
+  "States" : {
+
+  },
+  "Timestamp" : 1794577195.40975,
+  "Process" : "X6Game-Mac-Shipping",
+  "Date" : "2026-11-13T13:39:55.410Z",
+  "Resource Usage" : {
+    "Total P-Core Instruction Count" : 58107952751,
+    "CPU P-Core Sys Time (Seconds)" : 1.4069597083333334,
+    "Total Instruction Count" : 65955340785,
+    "CPU Cycle Count" : 29014076710,
+    "CPU P-Core Cycle Count" : 22606141794,
+    "CPU P-Core User Time (Seconds)" : 6.1134464583333337,
+    "Mach Continuous Time" : 621690063394,
+    "CPU Sys Time (Seconds)" : 2.3568547500000001,
+    "Disk Logical Writes (MiB)" : 8.8580465316772461,
+    "Disk Reads (MiB)" : 32.3359375,
+    "Physical Footprint (MiB)" : 2441.9720230102539,
+    "Disk Writes (MiB)" : 2.56640625,
+    "Peak Physical Footprint (MiB)" : 2473.9251480102539,
+    "Metal Device Allocated Size (MiB)" : 1471.515625,
+    "CPU User Time (Seconds)" : 8.3235746666666675,
+    "Date" : "2026-11-13T13:39:53.517Z"
+  },
+  "PID" : 17693
+}
