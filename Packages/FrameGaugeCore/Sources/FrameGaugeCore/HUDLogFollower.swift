@@ -124,20 +124,21 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
         var lines: [(Data, UInt64)] = []
         let marker = Data("metal-HUD:".utf8)
         let baseOffset = partialStartOffset
-        var lineStart = partial.startIndex
-        var cursor = lineStart
-        while cursor < partial.endIndex, let end = partial[cursor...].firstIndex(of: 10) {
-            // Wine may emit tens of thousands of non-HUD lines per second.
-            // Check their bytes before allocating a String or retaining a line.
-            let line = partial[lineStart...end]
-            if line.range(of: marker) != nil {
-                lines.append((Data(line), baseOffset + UInt64(lineStart - partial.startIndex)))
+        if let lastNewline = partial.lastIndex(of: 10) {
+            let completeEnd = partial.index(after: lastNewline)
+            var searchStart = partial.startIndex
+            while searchStart < completeEnd,
+                  let found = partial[searchStart..<completeEnd].range(of: marker) {
+                let lineStart = partial[..<found.lowerBound].lastIndex(of: 10)
+                    .map { partial.index(after: $0) } ?? partial.startIndex
+                guard let lineEnd = partial[found.upperBound..<completeEnd].firstIndex(of: 10) else { break }
+                lines.append((Data(partial[lineStart...lineEnd]),
+                              baseOffset + UInt64(lineStart - partial.startIndex)))
+                searchStart = partial.index(after: lineEnd)
             }
-            cursor = partial.index(after: end)
-            lineStart = cursor
+            partialStartOffset += UInt64(completeEnd - partial.startIndex)
+            partial = Data(partial[completeEnd...])
         }
-        partialStartOffset += UInt64(lineStart - partial.startIndex)
-        partial = Data(partial[lineStart...])
         let tooLong = partial.count > 2_000_000
         if tooLong { partialStartOffset += UInt64(partial.count); partial = Data() }
         let callback = onBatch, issue = onIssue
