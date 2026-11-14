@@ -38,6 +38,6 @@ v0.3.1 的三分钟《原神》数据库在临时副本中重算：10,263 条原
 | 高频混合日志合成测试 | 1.60 MB/s、40,000 条 `msync` 噪声行每秒，15 秒得到 15 批／900 帧；Probe 平均 CPU 2.15%、最大 4.8%、峰值 RSS 15.8 MiB，SQLite `ok`，JSON 与库记录数一致；此测试不代表游戏开销 |
 | Debug / Release / DMG | 最终 Debug 与 Release 构建通过；0.3.2(32) 开发签名 arm64 DMG 已挂载，App、daemon、HUD Relay 均为 arm64，Team ID `HP5WBFL9G3`，严格签名核验通过；daemon plist 在包内。包未公证。 |
 | 数据库与导出 | 20 秒、三分钟、十分钟三个 SQLite 均 `integrity_check=ok`；三份 JSON、指标 CSV、逐帧 CSV 的样本、帧和批次数与数据库一致，逐帧 CSV 的合格帧数分别为 590、0、34,579，与统一分析结果一致 |
-| 电脑界面 | 最终 DMG 包内 App 实际启动（PID 13825）；电脑界面桥接再次返回 `Sky Computer Use native pipe closed before response`，无法读取包内 App 的可访问性树或完成手动点选。签名 UI XCTest 独立通过。 |
+| 电脑界面 | 最终 DMG 包内 App 实际启动（PID 14918）；电脑界面桥接再次返回 `Sky Computer Use native pipe closed before response`，无法读取包内 App 的可访问性树或完成手动点选。签名 UI XCTest 独立通过。 |
 
 本报告只把可控程序结果称为开销对照。游戏中观察到的采集器 CPU 和日志增长随时间变化，不能据此给出确定的游戏性能开销百分比。开发签名包未公证；包内管理员采集仍须由用户主动批准。
