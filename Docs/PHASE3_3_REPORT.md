@@ -71,12 +71,15 @@ YuanShen · A:\Genshin Impact Game\YuanShen.exe · Bottle yuanshen · d3dmetal �
 - RSS 随时长上升（36→68 MiB/140 s），未测十分钟平台期；当前为证据保留导致，不是已证实的泄漏。
 - 未隔离“开启 Metal HUD 本身”的渲染成本；未做 GPU 计数器的有/无采集 A-B。
 - 图层未验证/变化的 239 帧被排除，未进一步归因到具体 HUD 行；不跨边界合并。
-- 电脑界面（Computer Use）对包内 App 的可访问性读取另行记录；XCTest 签名 UI 测试独立通过。
+- 包内 App 已用 Computer Use 核验：从挂载 DMG 直接启动，读取隔离测试库中的真实会话；历史页显示“YuanShen”、游戏身份 `A:\Genshin Impact Game\YuanShen.exe` / Bottle `yuanshen` / `d3dmetal` / 据启动参数推断、10,852 帧、10,373 合格（95.6%）、5 分段、59.99 FPS、1% Low 59.99、P99 16.67 ms；元数据审计返回 `frames=10852 traceable=10852 untraceable=0 batches=181 linked=100.00% rotations=0 truncations=0 offset_source=["frame": 10852]`；导出逐帧 CSV 为 10,852 行，与数据库一致。UI 核验使用 `FRAMEGAUGE_TEST_DATA_DIR` 隔离目录，未改动用户主库。
 
 ## 交付物
 
 - 源码：本仓库 v0.3.3，提交见 Git 日志。
-- 安装包：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg` 与 `.sha256`。
+- 安装包：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg` 与 `.sha256`，SHA-256 `e0a4519fff28bb2c70203e7f00a0a521551a093752561eb1ac590fce39d8e5c0`。
+- 源码包：`build/Dist/FrameGauge-0.3.3-source.zip`（校验值见同目录 `SHA256SUMS.txt`）。
+- 样本包：`build/Dist/FrameGauge-0.3.3-samples.zip`（校验值见同目录 `SHA256SUMS.txt`）。
+- 校验清单：`build/Dist/SHA256SUMS.txt`。
 - 真实样本：`Samples/CrossOver25-Genshin-v033-Run2-3m/`（SQLite、metrics CSV、frames CSV、JSON、CPU/RSS CSV、metadata-audit.json、recorder.log）。
 - 诊断样本：`Samples/CrossOver25-Genshin-v033-Run1-3m/`（身份修复前的对照，不作为主样本）。
 - 文档：`PHASE3_3_REPORT.md`、`SESSION_FINALIZATION.md`、`HUD_METADATA_VALIDATION.md`、`GAME_IDENTITY.md`、`REAL_GAME_OVERHEAD.md`，并更新 `ARCHITECTURE.md`、`DATA_SOURCES.md`、`METRIC_CAPABILITIES.md`、`GAME_COMPATIBILITY.md`、`HUD_LOG_LIFECYCLE.md`、`README.md`。
