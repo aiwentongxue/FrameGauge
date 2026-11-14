@@ -63,11 +63,25 @@ private struct DashboardView: View {
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
                 ForEach([MetricID.systemCPU, .processCPU, .systemMemoryUsed, .processMemory, .gpuUtilization, .cpuPower, .gpuPower, .fps], id: \.self) { metric in
-                    MetricCard(metric: metric, sample: model.status.latest[metric])
+                    MetricCard(metric: metric, sample: model.status.latest.values.first { $0.metric == metric })
                 }
             }
+            Text("全部指标 · 按来源与设备分列").font(.headline)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 5) {
+                    ForEach(model.status.latest.values.sorted { $0.seriesID < $1.seriesID }) { sample in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(sample.metric.title).frame(width: 125, alignment: .leading)
+                            Text(sample.scope).frame(width: 240, alignment: .leading).lineLimit(1)
+                            Text(MetricCard.format(sample)).frame(width: 120, alignment: .trailing).monospacedDigit()
+                            Text(sample.source).foregroundStyle(.secondary).lineLimit(1)
+                            Text(sample.windowSeconds > 0 ? String(format: "%.1f 秒", sample.windowSeconds) : "即时")
+                                .foregroundStyle(.secondary).frame(width: 70, alignment: .trailing)
+                        }.font(.caption).help(sample.reason ?? sample.boundary ?? sample.source)
+                    }
+                }
+            }.frame(minHeight: 100)
             if let message = model.status.error { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-            Spacer()
             Text("监测值按原始来源和采样时间记录；缺少可验证来源的项目显示为不可用。")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -96,17 +110,18 @@ private struct MetricCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(metric.title).font(.subheadline).foregroundStyle(.secondary)
-            Text(formatted).font(.title3.bold()).monospacedDigit()
-            Text(sample?.source ?? "来源未验证").font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+            Text(sample.map(Self.format) ?? "不可用").font(.title3.bold()).monospacedDigit()
+            Text(sample?.scope ?? "尚无样本").font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
-        .help(sample?.reason ?? sample?.boundary ?? "")
+        .help(sample.map { "\($0.source) · \($0.windowSeconds) 秒 · \($0.reason ?? $0.boundary ?? $0.validity.rawValue)" } ?? "尚无样本")
     }
-    private var formatted: String {
-        guard let sample, sample.validity == .valid, let value = sample.value else { return "不可用" }
-        if metric.unit == "B" { return ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .memory) }
-        return String(format: "%.1f %@", value, metric.unit)
+    static func format(_ sample: MetricSample) -> String {
+        guard sample.validity == .valid, let value = sample.value else { return "不可用" }
+        if sample.unit == "B" { return ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .memory) }
+        if sample.unit == "B/s" { return ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .binary) + "/s" }
+        return String(format: "%.1f %@", value, sample.unit)
     }
 }
 
@@ -117,8 +132,8 @@ private struct ConfigurationView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("采集配置").font(.largeTitle.bold())
                 HStack {
-                    Button("推荐配置") { model.configuration.enabled = Set(MetricID.allCases.filter { supported($0) }); model.saveConfiguration() }
-                    Button("全选可用") { model.configuration.enabled = Set(MetricID.allCases.filter { supported($0) }); model.saveConfiguration() }
+                    Button("推荐配置") { model.configuration.enabled = Set(MetricID.allCases.filter { $0.defaultEnabled || (MetalPerformanceCollector.isAvailable && ($0 == .fps || $0 == .displayIntervalMean)) }); model.saveConfiguration() }
+                    Button("全选可选指标") { model.configuration.enabled = Set(MetricID.allCases.filter { supported($0) }); model.saveConfiguration() }
                     Button("全不选") { model.configuration.enabled = []; model.saveConfiguration() }
                     Spacer()
                 }
@@ -146,7 +161,7 @@ private struct ConfigurationView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }.padding(8)
                 }
-                ForEach(["CPU", "GPU", "FPS", "电源", "内存"], id: \.self) { group in
+                ForEach(["CPU", "GPU", "FPS", "电源", "内存", "磁盘", "网络"], id: \.self) { group in
                     GroupBox(group) {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 9) {
                             ForEach(MetricID.allCases.filter { $0.category == group }) { metric in
@@ -158,7 +173,7 @@ private struct ConfigurationView: View {
                                             model.saveConfiguration()
                                         }))
                                     .disabled(!supported(metric) || model.status.state == .recording)
-                                    if !metric.defaultEnabled && metric != .batteryPower { Image(systemName: "questionmark.circle").help("需要已验证数据源；CPU/GPU 功率需管理员模式") }
+                                    if !metric.defaultEnabled && metric != .batteryPower { Image(systemName: "questionmark.circle").help("温度、频率、风扇与游戏网络采集默认关闭；缺少读数会记录为不可用") }
                                 }
                             }
                         }.padding(8)
@@ -195,6 +210,7 @@ private struct ConfigurationView: View {
     }
     private func supported(_ metric: MetricID) -> Bool {
         metric.defaultEnabled || metric == .batteryPower ||
+        [.cpuFrequency, .cpuEFrequency, .cpuPFrequency, .gpuFrequency, .cpuTemperature, .gpuTemperature, .fanRPM, .cpuSensorPower, .gpuSensorPower, .processNetworkReceived, .processNetworkSent].contains(metric) ||
         (MetalPerformanceCollector.isAvailable && (metric == .fps || metric == .displayIntervalMean)) ||
         (model.configuration.privilegedEnabled && (metric == .cpuPower || metric == .gpuPower))
     }
@@ -232,6 +248,8 @@ private struct HistoryView: View {
                     HStack { Button("导出 CSV") { model.export("csv") }; Button("导出 JSON") { model.export("json") } }
                     Table(StatisticsEngine.calculate(snapshot.samples)) {
                         TableColumn("指标") { Text($0.metric.title) }
+                        TableColumn("来源") { Text($0.source).lineLimit(1) }
+                        TableColumn("范围") { Text($0.scope).lineLimit(1) }
                         TableColumn("平均") { Text($0.average.map { String(format: "%.2f", $0) } ?? "—") }
                         TableColumn("最小") { Text($0.minimum.map { String(format: "%.2f", $0) } ?? "—") }
                         TableColumn("最大") { Text($0.maximum.map { String(format: "%.2f", $0) } ?? "—") }

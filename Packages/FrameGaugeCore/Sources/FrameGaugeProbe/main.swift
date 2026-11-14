@@ -16,7 +16,7 @@ if arguments.first == "export" {
     } catch { fputs("Export failed: \(error)\n", stderr); exit(2) }
     exit(0)
 }
-let recording = arguments.first == "record"
+let recording = arguments.first == "record" || arguments.first == "record-full"
 let pid = (recording ? arguments.dropFirst().first : arguments.first).flatMap(Int32.init) ?? ProcessInfo.processInfo.processIdentifier
 guard let target = ProcessCatalog.identity(pid: pid) else {
     fputs("Cannot inspect PID \(pid)\n", stderr)
@@ -29,7 +29,13 @@ if recording {
     do {
         let store = try TelemetryStore(url: database)
         let coordinator = RecordingCoordinator(store: store)
-        try await coordinator.start(target: target, configuration: RecordingConfiguration())
+        var configuration = RecordingConfiguration()
+        if arguments.first == "record-full" {
+            configuration.enabled.formUnion([.cpuTemperature, .gpuTemperature, .fanRPM, .cpuEFrequency, .cpuPFrequency, .cpuFrequency,
+                                             .gpuFrequency, .cpuSensorPower, .gpuSensorPower, .batteryPower,
+                                             .processNetworkReceived, .processNetworkSent])
+        }
+        try await coordinator.start(target: target, configuration: configuration)
         try await Task.sleep(for: .seconds(seconds))
         await coordinator.stop(reason: "Probe duration reached")
         guard let sessionID = await coordinator.status().session?.id else { exit(2) }
@@ -41,7 +47,9 @@ if recording {
 } else {
     let sampler = SystemSampler(target: target)
     let id = UUID()
-    let selected = Set(MetricID.allCases.filter(\.defaultEnabled)).union([.batteryPower])
+    let selected = arguments.first == "sensors"
+        ? Set([MetricID.cpuTemperature, .gpuTemperature, .fanRPM, .cpuSensorPower, .gpuSensorPower, .cpuFrequency, .cpuEFrequency, .cpuPFrequency, .gpuFrequency])
+        : Set(MetricID.allCases.filter(\.defaultEnabled)).union([.batteryPower])
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
     for _ in 0..<5 {

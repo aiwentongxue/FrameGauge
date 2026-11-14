@@ -1,5 +1,7 @@
 # Metric capability matrix · 2026-11-13
 
+此文档保留第二阶段测试快照。2026-11-14 Stats 指标补充后的状态见 [STATS_UPDATE_2026-11-14.md](STATS_UPDATE_2026-11-14.md)。
+
 Machine: Mac14,6 / M2 Max / macOS 27.3 (26C5035r). “Verified” means an actual reading on this machine. `~` indicates a measured or derived estimate. Intervals are initial settings; monitor overhead is low for Mach/libproc, medium for Metal trace, and unmeasured for privileged power.
 
 | Metric / unit | Candidate source and scope | Actual status here | Permission | Interval / confidence and boundary | Phase 2 |

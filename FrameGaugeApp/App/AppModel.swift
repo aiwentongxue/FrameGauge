@@ -118,10 +118,12 @@ final class AppModel: ObservableObject {
         guard let snapshot = historySnapshot else { return }
         let panel = NSSavePanel(); panel.nameFieldStringValue = "FrameGauge-\(snapshot.session.id.uuidString).\(kind)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            if kind == "csv" { try SessionExporter.csv(snapshot).write(to: url, atomically: true, encoding: .utf8) }
-            else { try SessionExporter.json(snapshot).write(to: url, options: .atomic) }
-        } catch { errorMessage = error.localizedDescription }
+        Task.detached { [weak self] in
+            do {
+                if kind == "csv" { try SessionExporter.csv(snapshot).write(to: url, atomically: true, encoding: .utf8) }
+                else { try SessionExporter.json(snapshot).write(to: url, options: .atomic) }
+            } catch { await MainActor.run { self?.errorMessage = error.localizedDescription } }
+        }
     }
     func installHotkey() {
         UserDefaults.standard.set(shortcutKey, forKey: "shortcutKey")

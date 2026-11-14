@@ -37,12 +37,17 @@ int fg_memory(FGMemory *out) {
     if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &count) != KERN_SUCCESS) return -1;
     vm_size_t page = 0;
     host_page_size(mach_host_self(), &page);
+    out->page_bytes = page;
     out->physical = physical;
     out->active = (uint64_t)vm.active_count * page;
     out->wired = (uint64_t)vm.wire_count * page;
     out->compressed = (uint64_t)vm.compressor_page_count * page;
     out->free = (uint64_t)vm.free_count * page;
     out->speculative = (uint64_t)vm.speculative_count * page;
+    out->swapins = vm.swapins;
+    out->swapouts = vm.swapouts;
+    size = sizeof(out->pressure);
+    out->has_pressure = sysctlbyname("kern.memorystatus_vm_pressure_level", &out->pressure, &size, NULL, 0) == 0;
     struct xsw_usage swap;
     size = sizeof(swap);
     if (sysctlbyname("vm.swapusage", &swap, &size, NULL, 0) == 0) out->swap_used = swap.xsu_used;
@@ -60,6 +65,8 @@ int fg_process(pid_t pid, FGProcess *out) {
     out->user_ns = (uint64_t)((__uint128_t)rusage.ri_user_time * timebase.numer / timebase.denom);
     out->system_ns = (uint64_t)((__uint128_t)rusage.ri_system_time * timebase.numer / timebase.denom);
     out->footprint = rusage.ri_phys_footprint;
+    out->disk_read_bytes = rusage.ri_diskio_bytesread;
+    out->disk_write_bytes = rusage.ri_diskio_byteswritten;
     out->start_us = (uint64_t)bsd.pbi_start_tvsec * 1000000ULL + bsd.pbi_start_tvusec;
     return 0;
 }
@@ -85,14 +92,14 @@ int fg_battery(FGBattery *out) {
     memset(out, 0, sizeof(*out));
     io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"));
     if (!service) return -1;
-    intProperty(service, CFSTR("CurrentCapacity"), &out->percent);
-    intProperty(service, CFSTR("Voltage"), &out->voltage_mv);
-    intProperty(service, CFSTR("InstantAmperage"), &out->amperage_ma);
+    out->has_percent = intProperty(service, CFSTR("CurrentCapacity"), &out->percent);
+    out->has_voltage = intProperty(service, CFSTR("Voltage"), &out->voltage_mv);
+    out->has_amperage = intProperty(service, CFSTR("InstantAmperage"), &out->amperage_ma);
     CFTypeRef connected = IORegistryEntryCreateCFProperty(service, CFSTR("ExternalConnected"), kCFAllocatorDefault, 0);
-    if (connected && CFGetTypeID(connected) == CFBooleanGetTypeID()) out->connected = CFBooleanGetValue((CFBooleanRef)connected);
+    if (connected && CFGetTypeID(connected) == CFBooleanGetTypeID()) { out->connected = CFBooleanGetValue((CFBooleanRef)connected); out->has_connected = 1; }
     if (connected) CFRelease(connected);
     CFTypeRef charging = IORegistryEntryCreateCFProperty(service, CFSTR("IsCharging"), kCFAllocatorDefault, 0);
-    if (charging && CFGetTypeID(charging) == CFBooleanGetTypeID()) out->charging = CFBooleanGetValue((CFBooleanRef)charging);
+    if (charging && CFGetTypeID(charging) == CFBooleanGetTypeID()) { out->charging = CFBooleanGetValue((CFBooleanRef)charging); out->has_charging = 1; }
     if (charging) CFRelease(charging);
     IOObjectRelease(service);
     return 0;

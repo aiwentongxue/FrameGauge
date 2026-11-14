@@ -2,7 +2,9 @@ import Foundation
 
 public enum StatisticsEngine {
     public static func calculate(_ samples: [MetricSample]) -> [MetricStatistics] {
-        Dictionary(grouping: samples, by: \.metric).map { metric, group in
+        Dictionary(grouping: samples, by: \.seriesID).compactMap { _, group in
+            guard let first = group.first else { return nil }
+            let metric = first.metric
             let validSamples = group.filter { $0.validity == .valid && ($0.value?.isFinite ?? false) }
             let values = validSamples.compactMap(\.value)
             let weighted = metric == .fps || metric == .displayIntervalMean
@@ -10,8 +12,8 @@ public enum StatisticsEngine {
             let mean: Double? = values.isEmpty ? nil : (weighted && totalWindow > 0
                 ? validSamples.reduce(0.0) { $0 + ($1.value ?? 0) * max($1.windowSeconds, 0) } / totalWindow
                 : values.reduce(0, +) / Double(values.count))
-            return MetricStatistics(metric: metric, minimum: values.min(), maximum: values.max(), average: mean, totalCount: group.count, validCount: values.count, missingCount: group.count - values.count)
-        }.sorted { $0.metric.rawValue < $1.metric.rawValue }
+            return MetricStatistics(metric: metric, source: first.source, scope: first.scope, minimum: values.min(), maximum: values.max(), average: mean, totalCount: group.count, validCount: values.count, missingCount: group.count - values.count)
+        }.sorted { $0.id < $1.id }
     }
     public static func onePercentLow(frameIntervalsMS: [Double]) -> Double? {
         let valid = frameIntervalsMS.filter { $0.isFinite && $0 > 0 }.sorted(by: >)

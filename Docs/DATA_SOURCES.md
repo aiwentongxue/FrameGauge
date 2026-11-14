@@ -20,7 +20,16 @@ On this macOS 27.3 build, `metalperftrace listen --json --pid <PID> --interval 1
 - `ProcessInfo.thermalState` reports system thermal pressure (nominal/fair/serious/critical), not a temperature in °C.
 - IOKit `AppleSmartBattery` supplies percent, voltage and current. Signed battery terminal power is only emitted when current is nonzero. During this test the Mac was on AC at 100%, with 0 mA; battery power was correctly unavailable. Adapter `Watts` in IOKit is a capability/tier, not actual input power and is never used as a reading.
 - `powermetrics` requires root on this machine. The optional signed daemon parses only top-level `processor.cpu_power` and `processor.gpu_power` (mW to W) from its plist output. The daemon's actual authorized output has not yet been verified, so its power metric support remains conditional. CPU + GPU power is never labeled whole-machine power.
-- Hardware temperature, actual adapter input, and whole-system internal consumption have no validated public source in this phase.
+- Read-only AppleSMC keys `Tp*` and `Tg*` supply individually named CPU/GPU temperature sensors on the development M2 Max. `FNum`, `F0Ac` and `F1Ac` supply fan count and RPM. A zero fan RPM is retained as an actual sensor value. IOHID temperature enumeration yielded no named reading here. These are private interfaces and are only marked supported where a real sample was obtained.
+- The attempted IOReport CPU performance-state subscription did not yield usable frequency readings on this Mac. The IOAccelerator GPU clock field was absent. AppleSMC candidate CPU/GPU power keys did not pass unit, counter-delta and load-response validation, so no sensor power is emitted as a number. Actual adapter input and whole-system internal consumption remain unavailable.
+
+## GPU, disk, network and memory pressure
+
+- `IOAccelerator.PerformanceStatistics` supplies **system GPU** utilization, renderer, tiler and driver-allocated system memory. The memory value is not game VRAM. GPU devices are identified by IORegistry entry ID.
+- `host_statistics64` swap page counters yield swap-in/out bytes per second after differencing two samples. `kern.memorystatus_vm_pressure_level` supplies system memory pressure level. A reset or first sample is unavailable, while a genuine unchanged counter gives zero.
+- `proc_pid_rusage` disk byte counters are scoped to the target PID and its start time. `IOBlockStorageDriver.Statistics` supplies per-driver read/write counters. Drivers can overlap logically and are never summed into a system total.
+- `getifaddrs` supplies per-interface network byte counters. Optional `nettop -P -L 1` supplies target-process cumulative bytes when a matching PID row exists; target start time is checked before and after collection. A missing process row is unavailable. Process network collection is off by default.
+- Counter rates retain their actual monotonic sample window and detect resets instead of interpreting them as enormous rates. Statistics group by metric, source and scope, keeping different cores, drivers, interfaces and sensors separate.
 
 ## Data quality
 

@@ -25,7 +25,12 @@ public enum HardwareProfile {
 
 public enum MetricID: String, Codable, CaseIterable, Sendable, Identifiable {
     case systemCPU, processCPU, coreCPU, systemMemoryUsed, systemMemoryPercent, physicalMemory, swapUsed, processMemory
-    case thermalState, batteryPercent, batteryPower, gpuUtilization, cpuPower, gpuPower, cpuFrequency, gpuFrequency, cpuTemperature, gpuTemperature
+    case memoryPressure, swapInRate, swapOutRate
+    case processDiskRead, processDiskWrite, diskRead, diskWrite
+    case networkReceived, networkSent, processNetworkReceived, processNetworkSent
+    case thermalState, batteryPercent, batteryPower, onBattery, batteryCharging, batteryVoltage, batteryCurrent
+    case gpuUtilization, gpuRenderer, gpuTiler, gpuDriverMemory
+    case cpuPower, gpuPower, cpuSensorPower, gpuSensorPower, cpuFrequency, cpuEFrequency, cpuPFrequency, gpuFrequency, cpuTemperature, gpuTemperature, fanRPM
     case fps, displayIntervalMean, frameTime, gpuFrameTime
     public var id: String { rawValue }
     public var title: String {
@@ -38,16 +43,39 @@ public enum MetricID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .physicalMemory: "物理内存"
         case .swapUsed: "Swap 占用"
         case .processMemory: "游戏内存占用"
+        case .memoryPressure: "内存压力"
+        case .swapInRate: "Swap 换入"
+        case .swapOutRate: "Swap 换出"
+        case .processDiskRead: "游戏磁盘读取"
+        case .processDiskWrite: "游戏磁盘写入"
+        case .diskRead: "磁盘读取"
+        case .diskWrite: "磁盘写入"
+        case .networkReceived: "网卡接收"
+        case .networkSent: "网卡发送"
+        case .processNetworkReceived: "游戏网络接收"
+        case .processNetworkSent: "游戏网络发送"
         case .thermalState: "系统热状态"
         case .batteryPercent: "电池电量"
         case .batteryPower: "电池充放电功率"
+        case .onBattery: "使用电池供电"
+        case .batteryCharging: "电池充电中"
+        case .batteryVoltage: "电池电压"
+        case .batteryCurrent: "电池电流"
         case .gpuUtilization: "GPU 占用"
+        case .gpuRenderer: "GPU Renderer 占用"
+        case .gpuTiler: "GPU Tiler 占用"
+        case .gpuDriverMemory: "GPU 驱动内存"
         case .cpuPower: "CPU 估计功率"
         case .gpuPower: "GPU 估计功率"
+        case .cpuSensorPower: "CPU 传感器功率"
+        case .gpuSensorPower: "GPU 传感器功率"
         case .cpuFrequency: "CPU 频率"
+        case .cpuEFrequency: "能效核心频率"
+        case .cpuPFrequency: "性能核心频率"
         case .gpuFrequency: "GPU 频率"
         case .cpuTemperature: "CPU 温度"
         case .gpuTemperature: "GPU 温度"
+        case .fanRPM: "风扇转速"
         case .fps: "显示 FPS"
         case .displayIntervalMean: "显示间隔均值"
         case .frameTime: "显示帧间隔"
@@ -56,28 +84,38 @@ public enum MetricID: String, Codable, CaseIterable, Sendable, Identifiable {
     }
     public var unit: String {
         switch self {
-        case .systemCPU, .processCPU, .coreCPU, .systemMemoryPercent, .batteryPercent, .gpuUtilization: "%"
-        case .systemMemoryUsed, .physicalMemory, .swapUsed, .processMemory: "B"
-        case .thermalState: "级"
-        case .batteryPower, .cpuPower, .gpuPower: "W"
-        case .cpuFrequency, .gpuFrequency: "MHz"
+        case .systemCPU, .processCPU, .coreCPU, .systemMemoryPercent, .batteryPercent, .gpuUtilization, .gpuRenderer, .gpuTiler: "%"
+        case .systemMemoryUsed, .physicalMemory, .swapUsed, .processMemory, .gpuDriverMemory: "B"
+        case .thermalState, .memoryPressure: "级"
+        case .processDiskRead, .processDiskWrite, .diskRead, .diskWrite, .networkReceived, .networkSent, .processNetworkReceived, .processNetworkSent, .swapInRate, .swapOutRate: "B/s"
+        case .onBattery, .batteryCharging: "状态"
+        case .batteryCurrent: "mA"
+        case .batteryVoltage: "mV"
+        case .batteryPower, .cpuPower, .gpuPower, .cpuSensorPower, .gpuSensorPower: "W"
+        case .cpuFrequency, .cpuEFrequency, .cpuPFrequency, .gpuFrequency: "MHz"
         case .cpuTemperature, .gpuTemperature: "°C"
+        case .fanRPM: "rpm"
         case .fps: "fps"
         case .displayIntervalMean, .frameTime, .gpuFrameTime: "ms"
         }
     }
     public var category: String {
         switch self {
-        case .systemCPU, .processCPU, .coreCPU, .thermalState, .cpuFrequency, .cpuTemperature: "CPU"
-        case .gpuUtilization, .gpuPower, .gpuFrequency, .gpuTemperature, .gpuFrameTime: "GPU"
+        case .systemCPU, .processCPU, .coreCPU, .thermalState, .cpuFrequency, .cpuEFrequency, .cpuPFrequency, .cpuTemperature: "CPU"
+        case .gpuUtilization, .gpuRenderer, .gpuTiler, .gpuDriverMemory, .gpuPower, .gpuSensorPower, .gpuFrequency, .gpuTemperature, .gpuFrameTime: "GPU"
         case .fps, .displayIntervalMean, .frameTime: "FPS"
-        case .batteryPercent, .batteryPower, .cpuPower: "电源"
-        case .systemMemoryUsed, .systemMemoryPercent, .physicalMemory, .swapUsed, .processMemory: "内存"
+        case .batteryPercent, .batteryPower, .onBattery, .batteryCharging, .batteryVoltage, .batteryCurrent, .cpuPower, .cpuSensorPower, .fanRPM: "电源"
+        case .systemMemoryUsed, .systemMemoryPercent, .physicalMemory, .swapUsed, .processMemory, .memoryPressure, .swapInRate, .swapOutRate: "内存"
+        case .processDiskRead, .processDiskWrite, .diskRead, .diskWrite: "磁盘"
+        case .networkReceived, .networkSent, .processNetworkReceived, .processNetworkSent: "网络"
         }
     }
     public var defaultEnabled: Bool {
         switch self {
-        case .systemCPU, .processCPU, .coreCPU, .systemMemoryUsed, .systemMemoryPercent, .physicalMemory, .swapUsed, .processMemory, .thermalState, .batteryPercent: true
+        case .systemCPU, .processCPU, .coreCPU, .systemMemoryUsed, .systemMemoryPercent, .physicalMemory, .swapUsed, .processMemory,
+             .memoryPressure, .swapInRate, .swapOutRate, .processDiskRead, .processDiskWrite, .diskRead, .diskWrite,
+             .networkReceived, .networkSent, .gpuUtilization, .gpuRenderer, .gpuTiler, .gpuDriverMemory,
+             .thermalState, .batteryPercent, .onBattery, .batteryCharging, .batteryVoltage, .batteryCurrent: true
         default: false
         }
     }
@@ -100,6 +138,7 @@ public struct MetricSample: Codable, Sendable, Identifiable {
     public let estimated: Bool
     public let validity: SampleValidity
     public let reason: String?
+    public var seriesID: String { "\(metric.rawValue)|\(source)|\(scope)" }
     public init(sessionID: UUID, metric: MetricID, value: Double?, wallTime: Date = Date(), monotonicNanoseconds: UInt64 = DispatchTime.now().uptimeNanoseconds, windowSeconds: Double, source: String, scope: String, boundary: String? = nil, estimated: Bool = false, validity: SampleValidity = .valid, reason: String? = nil) {
         self.id = UUID(); self.sessionID = sessionID; self.metric = metric; self.value = value; self.unit = metric.unit
         self.wallTime = wallTime; self.monotonicNanoseconds = monotonicNanoseconds; self.windowSeconds = windowSeconds
@@ -189,7 +228,9 @@ public struct CollectorIssue: Codable, Sendable, Identifiable {
 
 public struct MetricStatistics: Codable, Sendable, Identifiable {
     public let metric: MetricID
-    public var id: MetricID { metric }
+    public let source: String
+    public let scope: String
+    public var id: String { "\(metric.rawValue)|\(source)|\(scope)" }
     public let minimum: Double?
     public let maximum: Double?
     public let average: Double?

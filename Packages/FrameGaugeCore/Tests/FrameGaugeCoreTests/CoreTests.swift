@@ -69,11 +69,96 @@ final class CoreTests: XCTestCase {
             XCTAssertEqual(snapshot.issues.first?.message, "authorization denied")
         }
     }
+    func testConcurrentIngressCommitsEverySampleOnce() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("telemetry.sqlite")
+        let store = try TelemetryStore(url: path)
+        let target = try XCTUnwrap(ProcessCatalog.identity(pid: ProcessInfo.processInfo.processIdentifier))
+        let recorder = RecordingCoordinator(store: store)
+        let configuration = RecordingConfiguration(enabled: [.cpuPower], fastInterval: 5, slowInterval: 10, privilegedEnabled: true)
+        try await recorder.start(target: target, configuration: configuration)
+
+        await withTaskGroup(of: Void.self) { group in
+            for value in 0..<600 {
+                group.addTask {
+                    await recorder.ingestPower([
+                        PowerMetricReading(metric: .cpuPower, value: Double(value), unit: "W", sourceKey: "test")
+                    ])
+                }
+            }
+        }
+        await recorder.stop()
+
+        let status = await recorder.status()
+        XCTAssertEqual(status.state, .completed, status.error ?? "")
+        XCTAssertEqual(status.sampleCount, 600)
+        let snapshot = try await store.snapshot(id: try XCTUnwrap(status.session).id)
+        XCTAssertEqual(snapshot.samples.count, 600)
+        XCTAssertEqual(Set(snapshot.samples.map(\.id)).count, 600)
+        XCTAssertEqual(Set(snapshot.samples.compactMap(\.value)), Set((0..<600).map(Double.init)))
+    }
     func testMetalWindowParserRequiresOnGlassIntervals() throws {
         let fixture = try Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "metal-window", withExtension: "json")))
         let reading = try XCTUnwrap(MetalPerformanceParser.parse(fixture, expectedPID: 17693))
         XCTAssertEqual(reading.frameCount, 60)
         XCTAssertEqual(reading.fps, 60, accuracy: 0.01)
         XCTAssertNil(MetalPerformanceParser.parse(fixture, expectedPID: 1))
+    }
+    func testCountersRejectResetAndRetainRealZero() {
+        XCTAssertNil(CounterRate.calculate(previous: nil, current: 5, elapsedNanoseconds: 1_000_000_000))
+        XCTAssertNil(CounterRate.calculate(previous: 100, current: 5, elapsedNanoseconds: 1_000_000_000))
+        XCTAssertEqual(CounterRate.calculate(previous: 5, current: 5, elapsedNanoseconds: 1_000_000_000), 0)
+        XCTAssertEqual(CounterRate.calculate(previous: 5, current: 15, elapsedNanoseconds: 2_000_000_000), 5)
+    }
+    func testNettopParserRequiresMatchingPIDAndNumericCounters() {
+        let output = ",bytes_in,bytes_out,other\nGame.42,101,202,x\nGame.43,303,404,x\n"
+        XCTAssertEqual(NettopParser.parse(output, pid: 42)?.received, 101)
+        XCTAssertEqual(NettopParser.parse(output, pid: 42)?.sent, 202)
+        XCTAssertNil(NettopParser.parse(output, pid: 44))
+        XCTAssertNil(NettopParser.parse(",bytes_in,bytes_out\nGame.42,-,202\n", pid: 42))
+        XCTAssertNil(NettopParser.parse("broken header\nGame.42,1,2\n", pid: 42))
+    }
+    func testSeriesStaySeparateBySourceAndDevice() {
+        let id = UUID()
+        let samples = [
+            MetricSample(sessionID: id, metric: .coreCPU, value: 10, windowSeconds: 1, source: "Mach", scope: "physical core 0"),
+            MetricSample(sessionID: id, metric: .coreCPU, value: 90, windowSeconds: 1, source: "Mach", scope: "physical core 1"),
+            MetricSample(sessionID: id, metric: .coreCPU, value: nil, windowSeconds: 1, source: "Other", scope: "physical core 0", validity: .unavailable),
+            MetricSample(sessionID: id, metric: .diskRead, value: 3, windowSeconds: 1, source: "IOKit", scope: "disk A"),
+            MetricSample(sessionID: id, metric: .diskRead, value: 9, windowSeconds: 1, source: "IOKit", scope: "disk B")
+        ]
+        let stats = StatisticsEngine.calculate(samples)
+        XCTAssertEqual(stats.count, 5)
+        XCTAssertEqual(stats.first { $0.scope == "physical core 0" && $0.source == "Mach" }?.average, 10)
+        XCTAssertNil(stats.first { $0.scope == "physical core 0" && $0.source == "Other" }?.average)
+        XCTAssertEqual(stats.first { $0.scope == "disk B" }?.average, 9)
+    }
+    func testPIDReuseIsRejectedBeforeProcessNetworkPolling() throws {
+        let own = try XCTUnwrap(ProcessCatalog.identity(pid: ProcessInfo.processInfo.processIdentifier))
+        let stale = ProcessIdentity(pid: own.pid, startMicroseconds: own.startMicroseconds &+ 1, name: own.name, path: own.path)
+        XCTAssertFalse(ProcessCatalog.stillRunning(stale))
+        XCTAssertNil(ProcessNetworkCollector(target: stale).poll())
+    }
+    func testLegacySessionCanBeReadAndExported() async throws {
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Samples/NikkiSessionFinal/recording.sqlite")
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("legacy.sqlite")
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: source, to: destination)
+        let store = try TelemetryStore(url: destination)
+        let sessions = try await store.sessions()
+        let session = try XCTUnwrap(sessions.first)
+        let snapshot = try await store.snapshot(id: session.id)
+        XCTAssertFalse(snapshot.samples.isEmpty)
+        XCTAssertTrue(SessionExporter.csv(snapshot).contains("window_seconds,source,scope"))
+        XCTAssertFalse(try SessionExporter.json(snapshot).isEmpty)
+    }
+    func testUnavailableSensorDoesNotStopOtherSampling() throws {
+        let own = try XCTUnwrap(ProcessCatalog.identity(pid: ProcessInfo.processInfo.processIdentifier))
+        let sampler = SystemSampler(target: own)
+        let values = sampler.memory(sessionID: UUID(), enabled: [.systemMemoryUsed]) +
+            sampler.slow(sessionID: UUID(), enabled: [.cpuSensorPower])
+        XCTAssertTrue(values.contains { $0.metric == .systemMemoryUsed && $0.validity == .valid })
+        XCTAssertTrue(values.contains { $0.metric == .cpuSensorPower })
     }
 }

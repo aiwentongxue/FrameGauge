@@ -3,6 +3,7 @@ set -euo pipefail
 
 project_root="${0:A:h:h}"
 output_dir="${1:-${project_root}/build/Dist}"
+artifact_name="${FRAMEGAUGE_ARTIFACT_NAME:-FrameGauge-StatsUpdate-Dev-arm64}"
 signing_identity="${FRAMEGAUGE_SIGNING_IDENTITY:-Apple Development: 3044465914@qq.com (8LS94292BG)}"
 build_root="$(mktemp -d "${TMPDIR:-/tmp}/framegauge-package.XXXXXX")"
 trap 'rm -rf "$build_root"' EXIT
@@ -12,7 +13,7 @@ cd "$project_root"
 xcodegen generate
 xcodebuild -project FrameGauge.xcodeproj -scheme FrameGauge -configuration Release \
   -derivedDataPath "$build_root/DerivedData" CODE_SIGNING_ALLOWED=NO build \
-  > "$project_root/build/package-build.log" 2>&1
+  > "$output_dir/${artifact_name}-build.log" 2>&1
 
 products="$build_root/DerivedData/Build/Products/Release"
 app="$products/FrameGauge.app"
@@ -37,7 +38,7 @@ ditto "$app" "$stage/FrameGauge.app"
 ln -s /Applications "$stage/Applications"
 cp "$project_root/README.md" "$stage/README.md"
 hdiutil create -quiet -volname FrameGauge -srcfolder "$stage" -format UDZO -ov \
-  "$output_dir/FrameGauge-Dev-arm64.dmg"
-(cd "$output_dir" && shasum -a 256 FrameGauge-Dev-arm64.dmg \
-  > FrameGauge-Dev-arm64.dmg.sha256)
-echo "Packaged $output_dir/FrameGauge-Dev-arm64.dmg"
+  "$output_dir/${artifact_name}.dmg"
+(cd "$output_dir" && shasum -a 256 "${artifact_name}.dmg" \
+  > "${artifact_name}.dmg.sha256")
+echo "Packaged $output_dir/${artifact_name}.dmg"
