@@ -3,7 +3,7 @@ set -euo pipefail
 
 project_root="${0:A:h:h}"
 output_dir="${1:-${project_root}/build/Dist}"
-artifact_name="${FRAMEGAUGE_ARTIFACT_NAME:-FrameGauge-StatsUpdate-Dev-arm64}"
+artifact_name="${FRAMEGAUGE_ARTIFACT_NAME:-FrameGauge-0.3.1-Dev-arm64}"
 signing_identity="${FRAMEGAUGE_SIGNING_IDENTITY:-Apple Development: 3044465914@qq.com (8LS94292BG)}"
 build_root="$(mktemp -d "${TMPDIR:-/tmp}/framegauge-package.XXXXXX")"
 trap 'rm -rf "$build_root"' EXIT
@@ -19,6 +19,7 @@ products="$build_root/DerivedData/Build/Products/Release"
 app="$products/FrameGauge.app"
 daemon="$products/FrameGaugeDaemon"
 test -x "$app/Contents/MacOS/FrameGauge"
+test -x "$app/Contents/MacOS/FrameGaugeHUDRelay"
 test -x "$daemon"
 mkdir -p "$app/Contents/Library/LaunchDaemons"
 cp "$daemon" "$app/Contents/MacOS/FrameGaugeDaemon"
@@ -28,6 +29,8 @@ xattr -cr "$app"
 
 codesign --force --options runtime --timestamp=none --sign "$signing_identity" \
   --identifier com.iven.framegauge.powermetrics "$app/Contents/MacOS/FrameGaugeDaemon"
+codesign --force --options runtime --timestamp=none --sign "$signing_identity" \
+  --identifier com.iven.framegauge.hudrelay "$app/Contents/MacOS/FrameGaugeHUDRelay"
 codesign --force --options runtime --timestamp=none --sign "$signing_identity" \
   --identifier com.iven.framegauge "$app"
 codesign --verify --strict --deep --verbose=2 "$app"

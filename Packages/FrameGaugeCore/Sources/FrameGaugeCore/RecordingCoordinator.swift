@@ -41,6 +41,7 @@ public actor RecordingCoordinator {
     private var verifiedLayerCount: Int?
     private var verifiedLayerName: String?
     private var frameStatisticsBlocked = false
+    private var lastHUDResetBatchTime: Date?
     private var isFlushing = false
     private var flushWaiters: [CheckedContinuation<Void, Never>] = []
     private var latest: [String: MetricSample] = [:]
@@ -52,8 +53,7 @@ public actor RecordingCoordinator {
     public func status() -> RecordingStatus {
         RecordingStatus(state: state, session: session, latest: latest, sampleCount: count, error: errorMessage,
                         frameCount: frameCount,
-                        frameStatistics: !frameStatisticsBlocked && verifiedLayerCount == 1
-                            ? FrameStatisticsEngine.calculate(recentFrames.filter { $0.layerID != nil }, longThresholdMS: longFrameThresholdMS) : nil,
+                        frameStatistics: session.flatMap { FrameStatisticsEngine.verifiedResult(session: $0, frames: recentFrames).statistics },
                         frameStatus: frameStatus)
     }
     public func setLongFrameThreshold(_ milliseconds: Double) async {
@@ -72,6 +72,7 @@ public actor RecordingCoordinator {
         pendingFrames = []; recentFrames = []; validator = FrameSequenceValidator(); frameCount = 0
         frameStatus = expectsHUD ? "等待 Metal HUD 逐帧数据及单图层核对" : "当前进程未通过 FrameGauge 受控启动；逐帧不可用"
         verifiedLayerCount = nil; verifiedLayerName = nil; frameStatisticsBlocked = false
+        lastHUDResetBatchTime = nil
         var new = SessionRecord(target: target, configuration: configuration)
         new.longFrameThresholdMS = longFrameThresholdMS
         do {
@@ -208,17 +209,32 @@ public actor RecordingCoordinator {
         ended.endedAt = Date()
         try await store.saveScene(ended)
     }
-    public func ingestHUD(_ batch: HUDFrameBatch, from process: ProcessIdentity) async {
+    public func ingestHUD(_ batch: HUDFrameBatch, from process: ProcessIdentity,
+                          sourceID: String = FrameStatisticsEngine.hudSourceID) async {
         guard state == .recording, let session, session.target.id == process.id else { return }
+        guard sourceID == FrameStatisticsEngine.hudSourceID || sourceID == FrameStatisticsEngine.crossOverHUDSourceID else { return }
         let identified = HUDFrameBatch(firstSequence: batch.firstSequence, intervalsMS: batch.intervalsMS,
                                        gpuTimesMS: batch.gpuTimesMS, loggedAt: batch.loggedAt,
                                        layerID: batch.layerID ?? (!frameStatisticsBlocked && verifiedLayerCount == 1 ? verifiedLayerName : nil))
-        let frames = validator.validate(batch: identified, sessionID: session.id, process: process)
+        let frames = validator.validate(batch: identified, sessionID: session.id, process: process, sourceID: sourceID)
         guard !frames.isEmpty else { return }
+        if let reset = frames.first(where: { $0.reason == "Frame sequence reset; new epoch" }) {
+            if let previous = lastHUDResetBatchTime,
+               reset.logBatchTime.timeIntervalSince(previous) >= 0,
+               reset.logBatchTime.timeIntervalSince(previous) <= 5 {
+                frameStatisticsBlocked = true
+                if var record = self.session, record.frameStatisticsUnavailableReason == nil {
+                    record.frameStatisticsUnavailableReason = "HUD 帧号在相邻批次反复重置，无法确认唯一帧身份"
+                    self.session = record
+                    try? await store.saveSession(record)
+                }
+            }
+            lastHUDResetBatchTime = reset.logBatchTime
+        }
         pendingFrames.append(contentsOf: frames)
         recentFrames.append(contentsOf: frames)
         if recentFrames.count > 1200 { recentFrames.removeFirst(recentFrames.count - 1200) }
-        frameStatus = frameStatisticsBlocked ? "图层身份变化或存在多图层；逐帧统计不可用" :
+        frameStatus = frameStatisticsBlocked ? (self.session?.frameStatisticsUnavailableReason ?? "逐帧统计不可用") :
             verifiedLayerCount == 1 ? "Metal HUD 逐帧；单一图层已核对" : "Metal HUD 逐帧已记录；图层身份待核对，统计不可用"
         let now = DispatchTime.now().uptimeNanoseconds
         if pendingFrames.count >= 100 || now - lastFlush >= 1_000_000_000 { await flush() }
@@ -234,22 +250,31 @@ public actor RecordingCoordinator {
     }
     public func ingestMetal(_ reading: MetalWindowReading) async {
         guard state == .recording, let session else { return }
-        if reading.layerCount != 1 || (verifiedLayerName != nil && verifiedLayerName != reading.layer) {
+        // A missing Configuration.Name is displayed as "Metal layer" by the
+        // window collector, but that placeholder cannot verify HUD identity.
+        // It is common for a newly created Wine layer to acquire its name a
+        // few seconds after startup. An unnamed window after verification is
+        // ambiguous, so it still invalidates the session.
+        if reading.layerCount != 1 ||
+            (verifiedLayerName != nil && (!reading.hasExplicitLayerName || verifiedLayerName != reading.layer)) {
             frameStatisticsBlocked = true
             if var record = self.session {
-                record.frameStatisticsUnavailableReason = "多图层或图层身份变化；HUD 日志无法可靠归属主图层"
+                if record.frameStatisticsUnavailableReason == nil {
+                    record.frameStatisticsUnavailableReason = "多图层或图层身份变化；HUD 日志无法可靠归属主图层"
+                }
                 self.session = record
                 try? await store.saveSession(record)
             }
-        } else if !frameStatisticsBlocked, var record = self.session, record.verifiedFrameLayer == nil {
+        } else if reading.hasExplicitLayerName && !frameStatisticsBlocked,
+                  var record = self.session, record.verifiedFrameLayer == nil {
             record.verifiedFrameLayer = reading.layer
             self.session = record
             try? await store.saveSession(record)
         }
-        verifiedLayerCount = reading.layerCount
-        verifiedLayerName = reading.layerCount == 1 ? reading.layer : nil
+        verifiedLayerCount = reading.hasExplicitLayerName ? reading.layerCount : 0
+        verifiedLayerName = reading.layerCount == 1 && reading.hasExplicitLayerName ? reading.layer : nil
         if !recentFrames.isEmpty {
-            frameStatus = frameStatisticsBlocked ? "多图层或图层身份变化；逐帧统计不可用" :
+            frameStatus = frameStatisticsBlocked ? (self.session?.frameStatisticsUnavailableReason ?? "逐帧统计不可用") :
                 reading.layerCount == 1 ? "Metal HUD 逐帧；单一图层已核对" : "多图层，HUD 日志未给出图层身份；逐帧统计不可用"
         }
         var samples: [MetricSample] = []

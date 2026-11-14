@@ -12,6 +12,7 @@
 		1912741234F469F91941168F /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C23F50170664334370163480 /* main.swift */; };
 		314A76A02D70008F81F4BFCC /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97D9556E4CAE6922785D42FF /* ContentView.swift */; };
 		5CEDE9D0E2915AC920A98A63 /* RecordingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CAF165FED7BBA6BFAA23B1A /* RecordingUITests.swift */; };
+		6BB593D0E9EFF125751F204E /* FrameGaugeHUDRelay in Resources */ = {isa = PBXBuildFile; fileRef = E49CC539BDF85C46FFCAC80B /* FrameGaugeHUDRelay */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		72F8B3FDD24AB19177066013 /* FrameGauge-FG.png in Resources */ = {isa = PBXBuildFile; fileRef = ED7BB5F74F2D40ED4A5F6D25 /* FrameGauge-FG.png */; };
 		7468E184B3331CDEDE71726B /* FrameGaugeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 650DD16B056D0CB8731CD792 /* FrameGaugeCore */; };
 		74C0BC9BAABBC3D31CAEB9DE /* FrameGaugeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4A76F20299364E8F6491C5E /* FrameGaugeApp.swift */; };
@@ -19,6 +20,7 @@
 		E1EFD93DE51F408A68C327F2 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89E16FE32481E4155C43B312 /* main.swift */; };
 		E242E191BF13097DB74F3C98 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A440A73F60AE2DBF9368EE26 /* AppModel.swift */; };
 		EEA92102CC687609E0585DAE /* GlobalHotkey.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6DB4A40B5CE810CB4AE3DAB /* GlobalHotkey.swift */; };
+		F142C470A9676D4F0F017065 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC326CAC0E1D2995A183A198 /* main.swift */; };
 		FE73936C29BCD3FD397B6084 /* com.iven.framegauge.powermetrics.plist in Resources */ = {isa = PBXBuildFile; fileRef = 626D9212B7654F6BB4D3DAD9 /* com.iven.framegauge.powermetrics.plist */; };
 /* End PBXBuildFile section */
 
@@ -29,6 +31,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 05649AD8A4F5232FE326591E;
 			remoteInfo = FrameGauge;
+		};
+		4689971BF48B732810D51A70 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C6D691632DD31594BCEA0A4C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 58D25A4799480D53699745C5;
+			remoteInfo = FrameGaugeHUDRelay;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -47,6 +56,8 @@
 		AC44423257C708F65FA9164C /* PrivilegedMetricsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivilegedMetricsController.swift; sourceTree = "<group>"; };
 		C23F50170664334370163480 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		C6DB4A40B5CE810CB4AE3DAB /* GlobalHotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotkey.swift; sourceTree = "<group>"; };
+		DC326CAC0E1D2995A183A198 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		E49CC539BDF85C46FFCAC80B /* FrameGaugeHUDRelay */ = {isa = PBXFileReference; includeInIndex = 0; path = FrameGaugeHUDRelay; sourceTree = BUILT_PRODUCTS_DIR; };
 		ED7BB5F74F2D40ED4A5F6D25 /* FrameGauge-FG.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "FrameGauge-FG.png"; sourceTree = "<group>"; };
 		F4A76F20299364E8F6491C5E /* FrameGaugeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameGaugeApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -123,10 +134,20 @@
 				2D712FF064DBE4A1A5848C77 /* FrameGaugeApp */,
 				7D87B748076C7DBB17A08237 /* FrameGaugeDaemon */,
 				73F30502757ECFE25CB535DD /* FrameGaugeFixture */,
+				9B1502A73C7AAFE764A4EC0B /* FrameGaugeHUDRelay */,
 				BADAB20FC49EBE3A378F3617 /* FrameGaugeUITests */,
 				9F05310A53F02F862C451FFE /* Packages */,
 				D9ADDE2494949F4FCF4D0B61 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		9B1502A73C7AAFE764A4EC0B /* FrameGaugeHUDRelay */ = {
+			isa = PBXGroup;
+			children = (
+				DC326CAC0E1D2995A183A198 /* main.swift */,
+			);
+			name = FrameGaugeHUDRelay;
+			path = Packages/FrameGaugeCore/Sources/FrameGaugeHUDRelay;
 			sourceTree = "<group>";
 		};
 		9F05310A53F02F862C451FFE /* Packages */ = {
@@ -160,6 +181,7 @@
 				1D621E4F2A330A9E17EFF072 /* FrameGauge.app */,
 				08687A5A4DCF128638127668 /* FrameGaugeDaemon */,
 				0780BE7627988F1C3E37E4FA /* FrameGaugeFrameFixture.app */,
+				E49CC539BDF85C46FFCAC80B /* FrameGaugeHUDRelay */,
 				5A2547534AED3F066577542A /* FrameGaugeUITests.xctest */,
 			);
 			name = Products;
@@ -175,10 +197,12 @@
 				5BC6237693545CFEEA50DF7E /* Sources */,
 				ED7977C713DEF016F0780C97 /* Resources */,
 				CD4DB8D7A7D46299B3BA6698 /* Frameworks */,
+				6A6139AF769C57B0188CC565 /* Bundle HUD stderr relay */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				3B587E3B22582CC1DF57A92F /* PBXTargetDependency */,
 			);
 			name = FrameGauge;
 			packageProductDependencies = (
@@ -225,6 +249,23 @@
 			productReference = 0780BE7627988F1C3E37E4FA /* FrameGaugeFrameFixture.app */;
 			productType = "com.apple.product-type.application";
 		};
+		58D25A4799480D53699745C5 /* FrameGaugeHUDRelay */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 88EC120AAB51CBF16BE2110E /* Build configuration list for PBXNativeTarget "FrameGaugeHUDRelay" */;
+			buildPhases = (
+				A960A9AB33D3977394A9CDBB /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FrameGaugeHUDRelay;
+			packageProductDependencies = (
+			);
+			productName = FrameGaugeHUDRelay;
+			productReference = E49CC539BDF85C46FFCAC80B /* FrameGaugeHUDRelay */;
+			productType = "com.apple.product-type.tool";
+		};
 		605E3BD7A1F930989113C96B /* FrameGaugeUITests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 4DDE8D82B7B770775BD9E70E /* Build configuration list for PBXNativeTarget "FrameGaugeUITests" */;
@@ -264,6 +305,10 @@
 						DevelopmentTeam = HP5WBFL9G3;
 						ProvisioningStyle = Automatic;
 					};
+					58D25A4799480D53699745C5 = {
+						DevelopmentTeam = HP5WBFL9G3;
+						ProvisioningStyle = Automatic;
+					};
 					605E3BD7A1F930989113C96B = {
 						DevelopmentTeam = HP5WBFL9G3;
 						ProvisioningStyle = Automatic;
@@ -290,6 +335,7 @@
 			targets = (
 				05649AD8A4F5232FE326591E /* FrameGauge */,
 				0B8A35647B1BA88B2C83E5B4 /* FrameGaugeDaemon */,
+				58D25A4799480D53699745C5 /* FrameGaugeHUDRelay */,
 				605E3BD7A1F930989113C96B /* FrameGaugeUITests */,
 				282FBD8B7E88D1FEBA6808F4 /* FrameGaugeFrameFixture */,
 			);
@@ -311,10 +357,32 @@
 			files = (
 				7AD3BC4084B8E235195BFFE6 /* Assets.xcassets in Resources */,
 				72F8B3FDD24AB19177066013 /* FrameGauge-FG.png in Resources */,
+				6BB593D0E9EFF125751F204E /* FrameGaugeHUDRelay in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		6A6139AF769C57B0188CC565 /* Bundle HUD stderr relay */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle HUD stderr relay";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "cp \"${BUILT_PRODUCTS_DIR}/FrameGaugeHUDRelay\" \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/MacOS/FrameGaugeHUDRelay\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		1867014AA5191E15E16B4C46 /* Sources */ = {
@@ -345,6 +413,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A960A9AB33D3977394A9CDBB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F142C470A9676D4F0F017065 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FEE5800835CBB2E34A0EB4E8 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -360,6 +436,11 @@
 			isa = PBXTargetDependency;
 			target = 05649AD8A4F5232FE326591E /* FrameGauge */;
 			targetProxy = 2B64DD2F219C9E56FD430D1B /* PBXContainerItemProxy */;
+		};
+		3B587E3B22582CC1DF57A92F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 58D25A4799480D53699745C5 /* FrameGaugeHUDRelay */;
+			targetProxy = 4689971BF48B732810D51A70 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -456,6 +537,22 @@
 			};
 			name = Release;
 		};
+		5C5AF25A07468FC06494B5AD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.iven.framegauge.hudrelay;
+				PRODUCT_NAME = FrameGaugeHUDRelay;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
 		7A50727E3324B950AB726528 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -544,6 +641,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 31;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "FrameGauge 帧衡";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
@@ -551,11 +649,28 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MARKETING_VERSION = 0.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.iven.framegauge;
 				PRODUCT_NAME = FrameGauge;
 				SDKROOT = macosx;
 			};
 			name = Release;
+		};
+		8B54243F22472BDADBE7C238 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.iven.framegauge.hudrelay;
+				PRODUCT_NAME = FrameGaugeHUDRelay;
+				SDKROOT = macosx;
+			};
+			name = Debug;
 		};
 		931779E0BB8F921B68C4B77F /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -580,6 +695,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 31;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "FrameGauge 帧衡";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
@@ -587,6 +703,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MARKETING_VERSION = 0.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.iven.framegauge;
 				PRODUCT_NAME = FrameGauge;
 				SDKROOT = macosx;
@@ -653,6 +770,15 @@
 			buildConfigurations = (
 				7A50727E3324B950AB726528 /* Debug */,
 				15BE1B118110FF15856F647D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		88EC120AAB51CBF16BE2110E /* Build configuration list for PBXNativeTarget "FrameGaugeHUDRelay" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8B54243F22472BDADBE7C238 /* Debug */,
+				5C5AF25A07468FC06494B5AD /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

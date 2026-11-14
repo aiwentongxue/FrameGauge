@@ -22,6 +22,7 @@ final class AppModel: ObservableObject {
     @Published var privilegedApproved = false
     @Published var privilegedMessage: String?
     @Published var hudLaunchCandidate: URL?
+    @Published var hudLogCandidate: URL?
     @Published var sceneLabel = ""
     @Published var activeScene: SceneSegment?
     @Published var longFrameThresholdMS: Double = 33.33
@@ -31,7 +32,10 @@ final class AppModel: ObservableObject {
     private let hotkey = GlobalHotkey()
     private let privileged = PrivilegedMetricsController()
     private let hudLauncher = HUDProcessLauncher()
+    private let hudLogFollower = HUDLogFollower()
     private var hudIdentity: ProcessIdentity?
+    private var pendingHUDBatches: [HUDFrameBatch] = []
+    private var hudReady = false
     private var powerTimer: Timer?
     init() {
         let refresh = CGDisplayCopyDisplayMode(CGMainDisplayID())?.refreshRate ?? 0
@@ -78,7 +82,13 @@ final class AppModel: ObservableObject {
         if status.state == .recording {
             powerTimer?.invalidate(); powerTimer = nil; privileged.stop()
             hudLauncher.stopReading()
+            hudLogFollower.stopReading()
             hudIdentity = nil
+            hudReady = false; pendingHUDBatches = []
+            // stopReading performs one final synchronous poll. Its callbacks
+            // enqueue MainActor work, so let that work reach the recorder before
+            // closing the session.
+            try? await Task.sleep(for: .milliseconds(250))
             if let scene = activeScene { try? await recorder?.endScene(scene); activeScene = nil }
             await recorder?.stop(); await refreshStatus(); await loadHistory(); return
         }
@@ -121,15 +131,59 @@ final class AppModel: ObservableObject {
         }
         hudLaunchCandidate = url
     }
+    func chooseCrossOverHUDLog() {
+        guard status.state != .recording, let selected, ProcessCatalog.stillRunning(selected) else {
+            errorMessage = "请先选择正在运行的游戏 PID"; return
+        }
+        let panel = NSOpenPanel()
+        panel.prompt = "选择 CrossOver 日志"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/CrossOver", isDirectory: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        hudLogCandidate = url
+    }
+    func confirmCrossOverHUDAttach() async {
+        guard let url = hudLogCandidate, let selected, let recorder else { return }
+        hudLogCandidate = nil
+        do {
+            saveConfiguration()
+            await recorder.setLongFrameThreshold(longFrameThresholdMS)
+            try await recorder.start(target: selected, configuration: configuration, expectsHUD: true)
+            try hudLogFollower.start(logURL: url, target: selected, onBatch: { [weak self] batch in
+                Task { @MainActor [weak self] in
+                    await self?.recorder?.ingestHUD(batch, from: selected,
+                                                    sourceID: FrameStatisticsEngine.crossOverHUDSourceID)
+                }
+            }, onIssue: { [weak self] issue in
+                Task { @MainActor [weak self] in
+                    await self?.recorder?.recordCollectorIssue(issue, source: FrameStatisticsEngine.crossOverHUDSourceID)
+                }
+            })
+            await refreshStatus()
+        } catch {
+            hudLogFollower.stopReading()
+            await recorder.stop(reason: "HUD log attach failed")
+            await refreshStatus()
+            errorMessage = "附加 CrossOver HUD 日志失败：\(error.localizedDescription)"
+        }
+    }
     func confirmHUDLaunch() async {
         guard let url = hudLaunchCandidate, let recorder else { return }
         hudLaunchCandidate = nil
+        hudReady = false; pendingHUDBatches = []
         do {
             saveConfiguration()
             let identity = try hudLauncher.launch(appURL: url, onBatch: { [weak self] batch in
                 Task { @MainActor [weak self] in
-                    guard let self, let identity = self.hudIdentity else { return }
-                    await self.recorder?.ingestHUD(batch, from: identity)
+                    guard let self else { return }
+                    if self.hudReady, let identity = self.hudIdentity {
+                        await self.recorder?.ingestHUD(batch, from: identity)
+                    } else {
+                        self.pendingHUDBatches.append(batch)
+                    }
                 }
             }, onIssue: { [weak self] issue in
                 Task { @MainActor [weak self] in
@@ -140,10 +194,16 @@ final class AppModel: ObservableObject {
             selected = identity
             await recorder.setLongFrameThreshold(longFrameThresholdMS)
             try await recorder.start(target: identity, configuration: configuration, expectsHUD: true)
+            while !pendingHUDBatches.isEmpty {
+                let batch = pendingHUDBatches.removeFirst()
+                await recorder.ingestHUD(batch, from: identity)
+            }
+            hudReady = true
             await refreshStatus()
         } catch {
             hudLauncher.stopReading()
             hudIdentity = nil
+            hudReady = false; pendingHUDBatches = []
             errorMessage = "受控启动失败：\(error.localizedDescription)"
         }
     }
@@ -169,6 +229,8 @@ final class AppModel: ObservableObject {
             if old == .recording && status.state != .recording {
                 powerTimer?.invalidate(); powerTimer = nil; privileged.stop()
                 hudLauncher.stopReading()
+                hudLogFollower.stopReading()
+                hudIdentity = nil; hudReady = false; pendingHUDBatches = []
                 await loadHistory()
             }
         }

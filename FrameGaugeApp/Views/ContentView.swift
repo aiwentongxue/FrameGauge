@@ -22,6 +22,15 @@ struct ContentView: View {
         } message: {
             Text("将为 \(model.hudLaunchCandidate?.lastPathComponent ?? "所选 App") 设置 MTL_HUD_ENABLED=1 和 MTL_HUD_LOG_ENABLED=1，并读取其 Metal HUD 日志。停止录制后 App 会继续运行。")
         }
+        .confirmationDialog("附加 CrossOver Metal HUD 日志", isPresented: Binding(
+            get: { model.hudLogCandidate != nil },
+            set: { if !$0 { model.hudLogCandidate = nil } }
+        )) {
+            Button("附加并开始录制") { Task { await model.confirmCrossOverHUDAttach() } }
+            Button("取消", role: .cancel) { model.hudLogCandidate = nil }
+        } message: {
+            Text("只读追踪 \(model.hudLogCandidate?.lastPathComponent ?? "所选日志") 中与所选 PID 匹配的新 HUD 行；不会启动、结束或修改游戏。CrossOver 仍会自行写入日志，长时间运行前请留意磁盘空间，结束后在游戏内正常退出。")
+        }
     }
 }
 
@@ -51,6 +60,8 @@ private struct DashboardView: View {
                     TextField("手动 PID", text: $model.manualPID).frame(width: 95)
                     Button("选择 PID") { model.chooseManualPID() }.disabled(model.status.state == .recording)
                     Button("受控启动 App…") { model.chooseAppForHUD() }.disabled(model.status.state == .recording)
+                    Button("附加 HUD 日志…") { model.chooseCrossOverHUDLog() }
+                        .disabled(model.status.state == .recording || model.selected == nil)
                 }.padding(8)
             }
             if let target = model.selected {
@@ -293,10 +304,8 @@ private struct HistoryView: View {
                     Text("时长：\(Int((snapshot.session.endedAt ?? Date()).timeIntervalSince(snapshot.session.startedAt))) 秒 · 样本：\(snapshot.samples.count) · 标记：\(snapshot.markers.count) · 采集错误：\(snapshot.issues.count)")
                     Text("逐帧记录：\(snapshot.frames.count) · Metal HUD 日志批次精度 · 来源与窗口 FPS 分开")
                         .font(.caption).foregroundStyle(.secondary)
-                    let verifiedFrames = snapshot.session.frameStatisticsUnavailableReason == nil
-                        ? snapshot.frames.filter { $0.layerID == snapshot.session.verifiedFrameLayer }
-                        : []
-                    if let frameStats = FrameStatisticsEngine.calculateAll(verifiedFrames, longThresholdMS: snapshot.session.longFrameThresholdMS ?? 33.33).first {
+                    let verified = FrameStatisticsEngine.verifiedResult(session: snapshot.session, frames: snapshot.frames)
+                    if let frameStats = verified.statistics {
                         Text("来源：\(frameStats.sourceID) · PID \(frameStats.process.pid) · 图层 \(frameStats.layerID ?? "未识别") · 批次 \(frameStats.firstBatchTime.formatted())–\(frameStats.lastBatchTime.formatted()) · \(frameStats.precision.rawValue) · 有效帧")
                             .font(.caption2).foregroundStyle(.secondary)
                         Text("平均 \(frameStats.averageFPS.map { String(format: "%.2f", $0) } ?? "—") FPS · 1% Low \(frameStats.onePercentLowFPS.map { String(format: "%.2f", $0) } ?? "—") · 0.1% Low \(frameStats.pointOnePercentLowFPS.map { String(format: "%.2f", $0) } ?? "—")")
@@ -308,7 +317,7 @@ private struct HistoryView: View {
                             Text("Low FPS 尾部少于 10 帧，低样本量").font(.caption).foregroundStyle(.orange)
                         }
                     } else {
-                        Text("逐帧统计不可用：\(snapshot.session.frameStatisticsUnavailableReason ?? "没有经过单图层核对的帧")。已运行的 App 保留窗口 FPS。")
+                        Text("逐帧统计不可用：\(verified.reason ?? "没有有效 HUD 帧")。已运行的 App 保留窗口 FPS。")
                             .font(.caption).foregroundStyle(.orange)
                     }
                     ForEach(snapshot.scenes) { scene in

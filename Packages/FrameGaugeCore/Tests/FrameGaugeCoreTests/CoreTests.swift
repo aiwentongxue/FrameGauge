@@ -101,7 +101,15 @@ final class CoreTests: XCTestCase {
         let reading = try XCTUnwrap(MetalPerformanceParser.parse(fixture, expectedPID: 17693))
         XCTAssertEqual(reading.frameCount, 60)
         XCTAssertEqual(reading.fps, 60, accuracy: 0.01)
+        XCTAssertFalse(reading.hasExplicitLayerName)
         XCTAssertNil(MetalPerformanceParser.parse(fixture, expectedPID: 1))
+        var named = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture) as? [String: Any])
+        var layers = try XCTUnwrap(named["Layers"] as? [[String: Any]])
+        layers[0]["Configuration"] = ["Name": "CAMetalLayer: WineMetalView"]
+        named["Layers"] = layers
+        let namedReading = try XCTUnwrap(MetalPerformanceParser.parse(try JSONSerialization.data(withJSONObject: named), expectedPID: 17693))
+        XCTAssertTrue(namedReading.hasExplicitLayerName)
+        XCTAssertEqual(namedReading.layer, "CAMetalLayer: WineMetalView")
     }
     func testCountersRejectResetAndRetainRealZero() {
         XCTAssertNil(CounterRate.calculate(previous: nil, current: 5, elapsedNanoseconds: 1_000_000_000))

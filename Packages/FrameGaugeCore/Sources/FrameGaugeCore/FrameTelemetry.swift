@@ -86,7 +86,8 @@ public struct FrameSequenceValidator: Sendable {
     private var seen: Set<Int64> = []
     private var epoch = 0
     public init() {}
-    public mutating func validate(batch: HUDFrameBatch, sessionID: UUID, process: ProcessIdentity) -> [FrameSample] {
+    public mutating func validate(batch: HUDFrameBatch, sessionID: UUID, process: ProcessIdentity,
+                                  sourceID: String = FrameStatisticsEngine.hudSourceID) -> [FrameSample] {
         let reset = highest.map { batch.firstSequence <= 3 && $0 > 10 } ?? false
         if reset { epoch += 1; highest = nil; seen.removeAll(keepingCapacity: true) }
         var result: [FrameSample] = []
@@ -103,7 +104,7 @@ public struct FrameSequenceValidator: Sendable {
                 !valid ? "Invalid interval or GPU time" :
                 reset && offset == 0 ? "Frame sequence reset; new epoch" :
                 gap > 0 ? "Missing \(gap) preceding frame numbers" : nil
-            result.append(FrameSample(sessionID: sessionID, sourceID: "Metal Performance HUD stderr", process: process,
+            result.append(FrameSample(sessionID: sessionID, sourceID: sourceID, process: process,
                                       layerID: batch.layerID, epoch: epoch, sequence: sequence,
                                       presentIntervalMS: interval, gpuTimeMS: gpu,
                                       logBatchTime: batch.loggedAt, validity: valid ? .valid : .invalid, reason: reason))
@@ -148,6 +149,41 @@ public struct FrameStatistics: Codable, Sendable {
 }
 
 public enum FrameStatisticsEngine {
+    public static let hudSourceID = "Metal Performance HUD stderr"
+    public static let crossOverHUDSourceID = "Metal Performance HUD via CrossOver cxlog"
+
+    /// The HUD stream does not identify a layer. A single layer must have been
+    /// independently verified for this exact process before its frames can be
+    /// treated as game frames. Raw frames remain available for export.
+    public static func verifiedResult(session: SessionRecord, frames: [FrameSample]) -> (statistics: FrameStatistics?, reason: String?) {
+        if let reason = session.frameStatisticsUnavailableReason, !reason.isEmpty {
+            return (nil, reason)
+        }
+        guard let layer = session.verifiedFrameLayer?.trimmingCharacters(in: .whitespacesAndNewlines), !layer.isEmpty else {
+            return (nil, "图层未验证，无法生成可靠的逐帧统计")
+        }
+        let sessionHUD = frames.filter {
+            $0.sessionID == session.id && (hudSourceID == $0.sourceID || crossOverHUDSourceID == $0.sourceID) &&
+                $0.process.id == session.target.id
+        }
+        if Set(sessionHUD.map(\.sourceID)).count > 1 {
+            return (nil, "会话含有多种逐帧来源，无法合并统计")
+        }
+        let resets = sessionHUD.filter { $0.reason == "Frame sequence reset; new epoch" }
+            .map(\.logBatchTime).sorted()
+        if zip(resets, resets.dropFirst()).contains(where: { pair in pair.1.timeIntervalSince(pair.0) <= 5 }) {
+            return (nil, "HUD 帧号在相邻批次反复重置，无法确认唯一帧身份")
+        }
+        if sessionHUD.contains(where: { $0.layerID != nil && $0.layerID != layer }) {
+            return (nil, "会话含有其他 Metal 图层，无法确认单一游戏图层")
+        }
+        let matching = sessionHUD.filter { $0.layerID == layer }
+        guard let result = calculate(matching, longThresholdMS: session.longFrameThresholdMS ?? 33.33), result.validCount > 0 else {
+            return (nil, "没有与已验证进程和图层匹配的有效 HUD 帧")
+        }
+        return (result, nil)
+    }
+
     public static func calculateAll(_ frames: [FrameSample], longThresholdMS: Double = 33.33) -> [FrameStatistics] {
         Dictionary(grouping: frames, by: \.seriesID).values.compactMap { calculate($0, longThresholdMS: longThresholdMS) }
             .sorted { ($0.sourceID, $0.layerID ?? "") < ($1.sourceID, $1.layerID ?? "") }
@@ -161,8 +197,8 @@ public enum FrameStatisticsEngine {
     }
     public static func calculate(_ frames: [FrameSample], longThresholdMS: Double = 33.33) -> FrameStatistics? {
         guard let first = frames.first else { return nil }
-        let sameSeries = frames.filter { $0.seriesID == first.seriesID }
-        let sorted = sameSeries.sorted { $0.sequence < $1.sequence }
+        let sameSeries = frames.filter { $0.sourceID == first.sourceID && $0.process.id == first.process.id && $0.layerID == first.layerID }
+        let sorted = sameSeries.sorted { ($0.epoch, $0.sequence) < ($1.epoch, $1.sequence) }
         let valid = sorted.filter { $0.validity == .valid && ($0.presentIntervalMS?.isFinite ?? false) && ($0.presentIntervalMS ?? 0) > 0 }
         let intervals = valid.compactMap(\.presentIntervalMS)
         let ordered = intervals.sorted()

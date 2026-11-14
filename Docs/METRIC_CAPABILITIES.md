@@ -1,4 +1,20 @@
-# Metric capability matrix · 2026-11-13
+# Metric capability matrix · v0.3.1 update (2026-11-14)
+
+下表为本机 macOS 27.3 / M2 Max 的第三阶段实测；下方旧表保留第二阶段快照。
+
+| 指标 | 来源与边界 | v0.3.1 实测状态 |
+| --- | --- | --- |
+| 游戏进程 CPU、物理内存 | `libproc proc_pid_rusage`，精确 PID/启动时间 | CrossOver `YuanShen.exe` 三分钟基线 348/349 个有效样本；其他 Wine 进程不计入 |
+| 系统 GPU 利用率/显存 | `IOAccelerator`，整机 GPU | CrossOver 基线 85 个有效利用率样本；不能称为游戏独占 GPU |
+| CPU/GPU 温度、风扇 | 本机 AppleSMC 传感器，系统硬件 | CrossOver 基线有有效读数，保留传感器 ID；跨机型可用性未测试 |
+| CPU/GPU 功耗与频率 | 管理员 `powermetrics` 或本机传感器 | 本次游戏测试未主动启用管理员采集；没有可验证的游戏 GPU 功耗值 |
+| Metal 窗口 FPS、平均窗口间隔 | `metalperftrace listen --pid`，约 1 秒窗口、所选 Metal 图层 | CrossOver 基线 157 个明确命名 `WineMetalView` 窗口；不参与 Low FPS 或逐帧百分位 |
+| HUD Present Interval / GPU Time | 原生 App 的 stderr Relay，或只读 CrossOver `.cxlog` 中精确 PID 的 HUD 行 | 可控程序对照 `presentedTime`；CrossOver《原神》短录 1,199 条，900 条在单一明确命名图层后可统计；三分钟样本的后段帧号反复重置，原始值保留 |
+| 平均逐帧 FPS、1%/0.1% Low、P50/P95/P99 | 已验证 PID、图层、来源、帧号连续性及有效帧的 HUD 间隔 | CrossOver 20 秒短录可算，尾部少于 10 帧标低样本量；三分钟会话因帧号异常整段不可用 |
+| 原始帧/生成帧区分 | 需要能证明身份的逐帧来源 | 当前 HUD 日志不提供；均标 `presented`，不推断生成帧比例 |
+| 场景分段逐帧统计 | 需要每帧绝对时间戳 | HUD 只有日志批次时间，手动场景边界无法可靠归属帧；不可用 |
+
+## 第二阶段历史快照
 
 此文档保留第二阶段测试快照。2026-11-14 Stats 指标补充后的状态见 [STATS_UPDATE_2026-11-14.md](STATS_UPDATE_2026-11-14.md)。
 

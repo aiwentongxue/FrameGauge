@@ -9,6 +9,13 @@ public struct MetalWindowReading: Sendable {
     public let wallTime: Date
     public let layer: String
     public let layerCount: Int
+    public let hasExplicitLayerName: Bool
+    public init(pid: Int32, fps: Double, meanDisplayIntervalMS: Double, frameCount: Int, windowSeconds: Double,
+                wallTime: Date, layer: String, layerCount: Int, hasExplicitLayerName: Bool = true) {
+        self.pid = pid; self.fps = fps; self.meanDisplayIntervalMS = meanDisplayIntervalMS
+        self.frameCount = frameCount; self.windowSeconds = windowSeconds; self.wallTime = wallTime
+        self.layer = layer; self.layerCount = layerCount; self.hasExplicitLayerName = hasExplicitLayerName
+    }
 }
 
 public enum MetalPerformanceParser {
@@ -28,15 +35,19 @@ public enum MetalPerformanceParser {
             guard active.isFinite && active > 0 else { continue }
             validLayerCount += 1
             let timestamp = (root["Timestamp"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970
-            let name = ((layer["Configuration"] as? [String: Any])?["Name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Metal layer"
+            let explicitName = ((layer["Configuration"] as? [String: Any])?["Name"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasName = explicitName.map { !$0.isEmpty } ?? false
+            let name = hasName ? explicitName! : "Metal layer"
             let reading = MetalWindowReading(pid: expectedPID, fps: 1000 / mean, meanDisplayIntervalMS: mean,
-                                             frameCount: count, windowSeconds: active, wallTime: Date(timeIntervalSince1970: timestamp), layer: name, layerCount: 0)
+                                             frameCount: count, windowSeconds: active, wallTime: Date(timeIntervalSince1970: timestamp),
+                                             layer: name, layerCount: 0, hasExplicitLayerName: hasName)
             if best == nil || count > best!.frameCount { best = reading }
         }
         guard let best else { return nil }
         return MetalWindowReading(pid: best.pid, fps: best.fps, meanDisplayIntervalMS: best.meanDisplayIntervalMS,
                                   frameCount: best.frameCount, windowSeconds: best.windowSeconds, wallTime: best.wallTime,
-                                  layer: best.layer, layerCount: validLayerCount)
+                                  layer: best.layer, layerCount: validLayerCount, hasExplicitLayerName: best.hasExplicitLayerName)
     }
 }
 

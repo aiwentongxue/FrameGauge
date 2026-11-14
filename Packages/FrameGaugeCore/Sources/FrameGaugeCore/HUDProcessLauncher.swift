@@ -1,7 +1,7 @@
 import Foundation
 
-/// Metal HUD frame pairs are private in unified logging. An explicitly launched
-/// target can write stderr to a regular file, safe when FrameGauge stops reading.
+/// Metal HUD frame pairs are private in unified logging. A small independent
+/// relay drains the target's stderr until the last writer exits.
 public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
     public let sourceID = "Metal Performance HUD stderr"
     public let capabilities: Set<FrameCapability> = [.perFrameInterval, .perFrameGPUTime, .reliableFrameIdentity, .processAssociation]
@@ -9,14 +9,33 @@ public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
     private let pollLock = NSLock()
     private var task: Process?
     private var reader: FileHandle?
-    private var writer: FileHandle?
     private var logURL: URL?
+    private var activeURL: URL?
+    private var logGeneration = 0
+    private let relayExecutableURL: URL?
     private var timer: DispatchSourceTimer?
     private var partial = Data()
     private var onBatch: (@Sendable (HUDFrameBatch) -> Void)?
     private var onIssue: (@Sendable (String) -> Void)?
-    public init() {}
+    public init(relayExecutableURL: URL? = nil) {
+        self.relayExecutableURL = relayExecutableURL
+        Self.cleanupStaleLogs()
+    }
     deinit { stopReading() }
+
+    private static func cleanupStaleLogs() {
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory
+        guard let files = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        for file in files where file.lastPathComponent.hasPrefix("FrameGauge-HUD-") && file.pathExtension == "log" {
+            let active = file.appendingPathExtension("active")
+            guard !manager.fileExists(atPath: active.path),
+                  let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  Date().timeIntervalSince(modified) > 60 else { continue }
+            try? manager.removeItem(at: file)
+            try? manager.removeItem(at: file.appendingPathExtension("generation"))
+        }
+    }
 
     public func launch(appURL: URL, onBatch: @escaping @Sendable (HUDFrameBatch) -> Void,
                        onIssue: @escaping @Sendable (String) -> Void) throws -> ProcessIdentity {
@@ -28,8 +47,32 @@ public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
         guard !occupied else { throw RecordingError.alreadyRecording }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("FrameGauge-HUD-\(UUID().uuidString).log")
         guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
-        let writing = try FileHandle(forWritingTo: url)
         let reading = try FileHandle(forReadingFrom: url)
+        let active = url.appendingPathExtension("active")
+        guard FileManager.default.createFile(atPath: active.path, contents: nil) else {
+            try? reading.close(); try? FileManager.default.removeItem(at: url)
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let relayURL = relayExecutableURL ?? ProcessInfo.processInfo.environment["FRAMEGAUGE_HUD_RELAY_PATH"].map(URL.init(fileURLWithPath:))
+            ?? Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("FrameGaugeHUDRelay")
+        guard let relayURL, FileManager.default.isExecutableFile(atPath: relayURL.path) else {
+            try? reading.close(); try? FileManager.default.removeItem(at: url); try? FileManager.default.removeItem(at: active)
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let stream = Pipe()
+        let relay = Process()
+        relay.executableURL = relayURL
+        relay.arguments = [url.path, active.path, String(ProcessInfo.processInfo.processIdentifier)]
+        relay.standardInput = stream.fileHandleForReading
+        relay.standardOutput = FileHandle.nullDevice
+        relay.standardError = FileHandle.nullDevice
+        do { try relay.run() }
+        catch {
+            try? reading.close(); try? stream.fileHandleForReading.close(); try? stream.fileHandleForWriting.close()
+            try? FileManager.default.removeItem(at: url); try? FileManager.default.removeItem(at: active)
+            throw error
+        }
+        try? stream.fileHandleForReading.close()
         let process = Process()
         process.executableURL = executable
         process.currentDirectoryURL = appURL.deletingLastPathComponent()
@@ -37,12 +80,17 @@ public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
         environment["MTL_HUD_ENABLED"] = "1"
         environment["MTL_HUD_LOG_ENABLED"] = "1"
         process.environment = environment
-        process.standardError = writing
+        process.standardError = stream.fileHandleForWriting
         process.standardOutput = FileHandle.nullDevice
         do { try process.run() }
-        catch { try? writing.close(); try? reading.close(); try? FileManager.default.removeItem(at: url); throw error }
+        catch {
+            try? stream.fileHandleForWriting.close(); try? reading.close()
+            try? FileManager.default.removeItem(at: active)
+            throw error
+        }
+        try? stream.fileHandleForWriting.close()
         lock.lock()
-        task = process; reader = reading; writer = writing; logURL = url
+        task = process; reader = reading; logURL = url; activeURL = active; logGeneration = 0
         self.onBatch = onBatch; self.onIssue = onIssue; partial = Data()
         let monitor = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "FrameGauge.HUDLogReader"))
         monitor.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100))
@@ -63,9 +111,16 @@ public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
     private func poll() {
         pollLock.lock()
         defer { pollLock.unlock() }
-        lock.lock(); let reader = reader; lock.unlock()
+        lock.lock(); let reader = reader; let url = logURL; let generation = logGeneration; lock.unlock()
         guard let reader else { return }
         do {
+            if let url,
+               let value = try? String(contentsOf: url.appendingPathExtension("generation"), encoding: .utf8),
+               let current = Int(value), current != generation {
+                try reader.seek(toOffset: 0)
+                lock.lock(); logGeneration = current; partial = Data(); lock.unlock()
+                report("HUD log exceeded its 8 MB limit; unread batches were dropped")
+            }
             var remaining = 1_048_576
             while remaining > 0, let bytes = try reader.read(upToCount: min(65_536, remaining)), !bytes.isEmpty {
                 receive(bytes)
@@ -102,14 +157,16 @@ public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
 
     public func stopReading() {
         poll()
+        pollLock.lock()
         lock.lock()
-        let timer = timer, reader = reader, writer = writer, url = logURL
-        self.timer = nil; self.reader = nil; self.writer = nil; self.logURL = nil
+        let timer = timer, reader = reader, active = activeURL
+        self.timer = nil; self.reader = nil; self.logURL = nil; self.activeURL = nil
         task = nil; onBatch = nil; onIssue = nil; partial = Data()
         lock.unlock()
         timer?.cancel()
-        try? reader?.close(); try? writer?.close()
-        if let url { try? FileManager.default.removeItem(at: url) }
+        try? reader?.close()
+        if let active { try? FileManager.default.removeItem(at: active) }
+        pollLock.unlock()
         // The launched application is deliberately left running.
     }
 
