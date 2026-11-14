@@ -26,6 +26,8 @@ final class AppModel: ObservableObject {
     @Published var sceneLabel = ""
     @Published var activeScene: SceneSegment?
     @Published var longFrameThresholdMS: Double = 33.33
+    @Published var externalLogHealth: ExternalLogHealth?
+    @Published var externalLogWarning: String?
     private var store: TelemetryStore?
     private var recorder: RecordingCoordinator?
     private var timer: Timer?
@@ -33,6 +35,7 @@ final class AppModel: ObservableObject {
     private let privileged = PrivilegedMetricsController()
     private let hudLauncher = HUDProcessLauncher()
     private let hudLogFollower = HUDLogFollower()
+    private let externalLogMonitor = ExternalLogMonitor()
     private var hudIdentity: ProcessIdentity?
     private var pendingHUDBatches: [HUDFrameBatch] = []
     private var hudReady = false
@@ -160,6 +163,30 @@ final class AppModel: ObservableObject {
             }, onIssue: { [weak self] issue in
                 Task { @MainActor [weak self] in
                     await self?.recorder?.recordCollectorIssue(issue, source: FrameStatisticsEngine.crossOverHUDSourceID)
+                }
+            })
+            guard let sessionID = await recorder.status().session?.id else { throw StoreError.sessionMissing }
+            externalLogHealth = nil; externalLogWarning = nil
+            externalLogMonitor.start(url: url, target: selected, onReading: { [weak self] reading, save in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.externalLogHealth = reading
+                    if save { try? await self.store?.append(reading.samples(sessionID: sessionID, path: url.path)) }
+                    switch reading.alert {
+                    case .normal: self.externalLogWarning = nil
+                    case .warning: self.externalLogWarning = "CrossOver 日志已达警告线或持续快速增长，请关注剩余空间。"
+                    case .critical: self.externalLogWarning = "CrossOver 日志接近 3 GiB 预算或磁盘空间不足，请准备正常退出游戏。"
+                    case .stopRecording:
+                        self.externalLogWarning = "已达 3 GiB 预算或剩余空间不足：FrameGauge 已停止录制。请在游戏内正常退出。"
+                        if self.status.state == .recording { await self.toggleRecording() }
+                    }
+                }
+            }, onIssue: { [weak self] issue in
+                Task { @MainActor [weak self] in self?.externalLogWarning = issue }
+            }, onExit: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.externalLogHealth = nil
+                    self?.externalLogWarning = nil
                 }
             })
             await refreshStatus()

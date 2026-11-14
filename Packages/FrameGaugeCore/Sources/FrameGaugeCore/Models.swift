@@ -32,6 +32,7 @@ public enum MetricID: String, Codable, CaseIterable, Sendable, Identifiable {
     case gpuUtilization, gpuRenderer, gpuTiler, gpuDriverMemory
     case cpuPower, gpuPower, cpuSensorPower, gpuSensorPower, cpuFrequency, cpuEFrequency, cpuPFrequency, gpuFrequency, cpuTemperature, gpuTemperature, fanRPM
     case fps, displayIntervalMean, frameTime, gpuFrameTime
+    case externalLogLogicalBytes, externalLogAllocatedBytes, externalLogGrowthBytesPerSecond, externalLogVolumeFreeBytes
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -80,14 +81,19 @@ public enum MetricID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .displayIntervalMean: "显示间隔均值"
         case .frameTime: "显示帧间隔"
         case .gpuFrameTime: "GPU 帧时间"
+        case .externalLogLogicalBytes: "外部日志大小"
+        case .externalLogAllocatedBytes: "外部日志磁盘占用"
+        case .externalLogGrowthBytesPerSecond: "外部日志增长速度"
+        case .externalLogVolumeFreeBytes: "日志所在卷可用空间"
         }
     }
     public var unit: String {
         switch self {
         case .systemCPU, .processCPU, .coreCPU, .systemMemoryPercent, .batteryPercent, .gpuUtilization, .gpuRenderer, .gpuTiler: "%"
-        case .systemMemoryUsed, .physicalMemory, .swapUsed, .processMemory, .gpuDriverMemory: "B"
+        case .systemMemoryUsed, .physicalMemory, .swapUsed, .processMemory, .gpuDriverMemory,
+             .externalLogLogicalBytes, .externalLogAllocatedBytes, .externalLogVolumeFreeBytes: "B"
         case .thermalState, .memoryPressure: "级"
-        case .processDiskRead, .processDiskWrite, .diskRead, .diskWrite, .networkReceived, .networkSent, .processNetworkReceived, .processNetworkSent, .swapInRate, .swapOutRate: "B/s"
+        case .processDiskRead, .processDiskWrite, .diskRead, .diskWrite, .networkReceived, .networkSent, .processNetworkReceived, .processNetworkSent, .swapInRate, .swapOutRate, .externalLogGrowthBytesPerSecond: "B/s"
         case .onBattery, .batteryCharging: "状态"
         case .batteryCurrent: "mA"
         case .batteryVoltage: "mV"
@@ -106,7 +112,8 @@ public enum MetricID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .fps, .displayIntervalMean, .frameTime: "FPS"
         case .batteryPercent, .batteryPower, .onBattery, .batteryCharging, .batteryVoltage, .batteryCurrent, .cpuPower, .cpuSensorPower, .fanRPM: "电源"
         case .systemMemoryUsed, .systemMemoryPercent, .physicalMemory, .swapUsed, .processMemory, .memoryPressure, .swapInRate, .swapOutRate: "内存"
-        case .processDiskRead, .processDiskWrite, .diskRead, .diskWrite: "磁盘"
+        case .processDiskRead, .processDiskWrite, .diskRead, .diskWrite,
+             .externalLogLogicalBytes, .externalLogAllocatedBytes, .externalLogGrowthBytesPerSecond, .externalLogVolumeFreeBytes: "磁盘"
         case .networkReceived, .networkSent, .processNetworkReceived, .processNetworkSent: "网络"
         }
     }
@@ -251,10 +258,14 @@ public struct SessionSnapshot: Codable, Sendable {
     public let issues: [CollectorIssue]
     public let frames: [FrameSample]
     public let scenes: [SceneSegment]
+    public let hudBatches: [HUDBatchEvidence]
+    public let frameAnalysis: FrameAnalysisResult
     public let frameStatisticsMethod: String
-    public init(session: SessionRecord, samples: [MetricSample], markers: [EventMarker], issues: [CollectorIssue], frames: [FrameSample] = [], scenes: [SceneSegment] = []) {
+    public init(session: SessionRecord, samples: [MetricSample], markers: [EventMarker], issues: [CollectorIssue], frames: [FrameSample] = [], scenes: [SceneSegment] = [],
+                hudBatches: [HUDBatchEvidence] = [], frameAnalysis: FrameAnalysisResult? = nil) {
         self.session = session; self.samples = samples; self.markers = markers; self.issues = issues
-        self.frames = frames; self.scenes = scenes
+        self.frames = frames; self.scenes = scenes; self.hudBatches = hudBatches
+        self.frameAnalysis = frameAnalysis ?? FrameAnalyzer.analyze(session: session, frames: frames, samples: samples)
         self.frameStatisticsMethod = "v3: average FPS = 1000*N/sum(valid present intervals ms); lows = 1000/mean(slowest ceil(p*N) intervals), p=0.01 or 0.001; percentiles=nearest-rank; batch-only timestamps"
     }
 }

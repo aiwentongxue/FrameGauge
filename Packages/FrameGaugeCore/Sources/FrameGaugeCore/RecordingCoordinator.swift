@@ -16,10 +16,13 @@ public struct RecordingStatus: Sendable {
     public let frameCount: Int
     public let frameStatistics: FrameStatistics?
     public let frameStatus: String
+    public let frameAnalysis: FrameAnalysisResult?
     public init(state: RecordingState, session: SessionRecord?, latest: [String: MetricSample], sampleCount: Int, error: String?,
-                frameCount: Int = 0, frameStatistics: FrameStatistics? = nil, frameStatus: String = "逐帧来源未启用") {
+                frameCount: Int = 0, frameStatistics: FrameStatistics? = nil, frameStatus: String = "逐帧来源未启用",
+                frameAnalysis: FrameAnalysisResult? = nil) {
         self.state = state; self.session = session; self.latest = latest; self.sampleCount = sampleCount; self.error = error
         self.frameCount = frameCount; self.frameStatistics = frameStatistics; self.frameStatus = frameStatus
+        self.frameAnalysis = frameAnalysis
     }
 }
 
@@ -33,7 +36,9 @@ public actor RecordingCoordinator {
     private var tasks: [Task<Void, Never>] = []
     private var pending: [MetricSample] = []
     private var pendingFrames: [FrameSample] = []
+    private var pendingBatches: [HUDBatchEvidence] = []
     private var recentFrames: [FrameSample] = []
+    private var analysis: FrameAnalysisResult?
     private var validator = FrameSequenceValidator()
     private var frameCount = 0
     private var frameStatus = "逐帧来源未启用"
@@ -51,10 +56,11 @@ public actor RecordingCoordinator {
     private var fatalStorageError = false
     public init(store: TelemetryStore) { self.store = store }
     public func status() -> RecordingStatus {
-        RecordingStatus(state: state, session: session, latest: latest, sampleCount: count, error: errorMessage,
+        let currentAnalysis = analysis ?? session.map { FrameAnalyzer.analyze(session: $0, frames: recentFrames, samples: Array(latest.values)) }
+        return RecordingStatus(state: state, session: session, latest: latest, sampleCount: count, error: errorMessage,
                         frameCount: frameCount,
-                        frameStatistics: session.flatMap { FrameStatisticsEngine.verifiedResult(session: $0, frames: recentFrames).statistics },
-                        frameStatus: frameStatus)
+                        frameStatistics: currentAnalysis?.fullStatistics ?? currentAnalysis?.segments.max(by: { $0.statistics.validCount < $1.statistics.validCount })?.statistics,
+                        frameStatus: frameStatus, frameAnalysis: currentAnalysis)
     }
     public func setLongFrameThreshold(_ milliseconds: Double) async {
         guard milliseconds.isFinite && milliseconds > 0 else { return }
@@ -69,7 +75,8 @@ public actor RecordingCoordinator {
         guard state != .recording && state != .preparing && state != .stopping && !isFlushing else { throw RecordingError.alreadyRecording }
         guard ProcessCatalog.stillRunning(target) else { throw RecordingError.targetMissing }
         state = .preparing; errorMessage = nil; fatalStorageError = false; latest = [:]; count = 0; pending = []
-        pendingFrames = []; recentFrames = []; validator = FrameSequenceValidator(); frameCount = 0
+        pendingFrames = []; pendingBatches = []; recentFrames = []; analysis = nil
+        validator = FrameSequenceValidator(); frameCount = 0
         frameStatus = expectsHUD ? "等待 Metal HUD 逐帧数据及单图层核对" : "当前进程未通过 FrameGauge 受控启动；逐帧不可用"
         verifiedLayerCount = nil; verifiedLayerName = nil; frameStatisticsBlocked = false
         lastHUDResetBatchTime = nil
@@ -161,17 +168,20 @@ public actor RecordingCoordinator {
             }
             return
         }
-        guard !fatalStorageError, !pending.isEmpty || !pendingFrames.isEmpty else { return }
+        guard !fatalStorageError, !pending.isEmpty || !pendingFrames.isEmpty || !pendingBatches.isEmpty else { return }
         isFlushing = true
-        while (!pending.isEmpty || !pendingFrames.isEmpty) && !fatalStorageError {
+        while (!pending.isEmpty || !pendingFrames.isEmpty || !pendingBatches.isEmpty) && !fatalStorageError {
             // Remove the batch before yielding to the store actor. Ingest can add more
             // samples during that await; they must remain queued for the next pass.
             let batch = pending
             let frameBatch = pendingFrames
+            let evidenceBatch = pendingBatches
             pending.removeAll(keepingCapacity: true)
             pendingFrames.removeAll(keepingCapacity: true)
+            pendingBatches.removeAll(keepingCapacity: true)
             do {
                 try await store.append(batch)
+                try await store.appendHUDBatches(evidenceBatch)
                 try await store.appendFrames(frameBatch)
                 count += batch.count
                 frameCount += frameBatch.count
@@ -215,27 +225,21 @@ public actor RecordingCoordinator {
         guard sourceID == FrameStatisticsEngine.hudSourceID || sourceID == FrameStatisticsEngine.crossOverHUDSourceID else { return }
         let identified = HUDFrameBatch(firstSequence: batch.firstSequence, intervalsMS: batch.intervalsMS,
                                        gpuTimesMS: batch.gpuTimesMS, loggedAt: batch.loggedAt,
-                                       layerID: batch.layerID ?? (!frameStatisticsBlocked && verifiedLayerCount == 1 ? verifiedLayerName : nil))
+                                       layerID: batch.layerID ?? (!frameStatisticsBlocked && verifiedLayerCount == 1 ? verifiedLayerName : nil),
+                                       id: batch.id, threadTag: batch.threadTag, fileOffset: batch.fileOffset,
+                                       fileNumber: batch.fileNumber, ordinal: batch.ordinal,
+                                       graphicsMemory: batch.graphicsMemory, processMemory: batch.processMemory)
         let frames = validator.validate(batch: identified, sessionID: session.id, process: process, sourceID: sourceID)
         guard !frames.isEmpty else { return }
-        if let reset = frames.first(where: { $0.reason == "Frame sequence reset; new epoch" }) {
-            if let previous = lastHUDResetBatchTime,
-               reset.logBatchTime.timeIntervalSince(previous) >= 0,
-               reset.logBatchTime.timeIntervalSince(previous) <= 5 {
-                frameStatisticsBlocked = true
-                if var record = self.session, record.frameStatisticsUnavailableReason == nil {
-                    record.frameStatisticsUnavailableReason = "HUD 帧号在相邻批次反复重置，无法确认唯一帧身份"
-                    self.session = record
-                    try? await store.saveSession(record)
-                }
-            }
-            lastHUDResetBatchTime = reset.logBatchTime
-        }
+        pendingBatches.append(HUDBatchEvidence(batch: identified, sessionID: session.id, sourceID: sourceID, process: process))
         pendingFrames.append(contentsOf: frames)
         recentFrames.append(contentsOf: frames)
-        if recentFrames.count > 1200 { recentFrames.removeFirst(recentFrames.count - 1200) }
-        frameStatus = frameStatisticsBlocked ? (self.session?.frameStatisticsUnavailableReason ?? "逐帧统计不可用") :
-            verifiedLayerCount == 1 ? "Metal HUD 逐帧；单一图层已核对" : "Metal HUD 逐帧已记录；图层身份待核对，统计不可用"
+        if recentFrames.count - (analysis?.totalFrames ?? 0) >= 300 || analysis == nil ||
+            (frameStatisticsBlocked && analysis?.level == .completeFrames) ||
+            (analysis?.segments.isEmpty == true && (analysis?.totalFrames ?? 0) < 60 && recentFrames.count >= 60) {
+            analysis = FrameAnalyzer.analyze(session: self.session ?? session, frames: recentFrames, samples: Array(latest.values))
+        }
+        frameStatus = analysis.map { "逐帧等级：\($0.level.title)；有效 \($0.eligibleFrames)/\($0.totalFrames) 帧；\($0.reason ?? "连续区间可信")" } ?? "等待逐帧分析"
         let now = DispatchTime.now().uptimeNanoseconds
         if pendingFrames.count >= 100 || now - lastFlush >= 1_000_000_000 { await flush() }
     }
@@ -258,13 +262,6 @@ public actor RecordingCoordinator {
         if reading.layerCount != 1 ||
             (verifiedLayerName != nil && (!reading.hasExplicitLayerName || verifiedLayerName != reading.layer)) {
             frameStatisticsBlocked = true
-            if var record = self.session {
-                if record.frameStatisticsUnavailableReason == nil {
-                    record.frameStatisticsUnavailableReason = "多图层或图层身份变化；HUD 日志无法可靠归属主图层"
-                }
-                self.session = record
-                try? await store.saveSession(record)
-            }
         } else if reading.hasExplicitLayerName && !frameStatisticsBlocked,
                   var record = self.session, record.verifiedFrameLayer == nil {
             record.verifiedFrameLayer = reading.layer
@@ -273,10 +270,7 @@ public actor RecordingCoordinator {
         }
         verifiedLayerCount = reading.hasExplicitLayerName ? reading.layerCount : 0
         verifiedLayerName = reading.layerCount == 1 && reading.hasExplicitLayerName ? reading.layer : nil
-        if !recentFrames.isEmpty {
-            frameStatus = frameStatisticsBlocked ? (self.session?.frameStatisticsUnavailableReason ?? "逐帧统计不可用") :
-                reading.layerCount == 1 ? "Metal HUD 逐帧；单一图层已核对" : "多图层，HUD 日志未给出图层身份；逐帧统计不可用"
-        }
+        if !recentFrames.isEmpty { analysis = FrameAnalyzer.analyze(session: self.session ?? session, frames: recentFrames, samples: Array(latest.values)) }
         var samples: [MetricSample] = []
         let scope = "PID \(reading.pid), \(reading.layer)"
         if session.configuration.enabled.contains(.fps) {
@@ -313,6 +307,8 @@ public actor RecordingCoordinator {
         metal?.stop(); metal = nil
         processNetwork?.stop(); processNetwork = nil
         await flush()
+        analysis = FrameAnalyzer.analyze(session: session, frames: recentFrames, samples: Array(latest.values))
+        if let analysis { try? await store.saveFrameAnalysis(analysis, sessionID: session.id) }
         session.state = fatalStorageError ? .failed : .completed
         session.endedAt = Date(); session.stopReason = fatalStorageError ? errorMessage : reason
         do { try await store.saveSession(session) }

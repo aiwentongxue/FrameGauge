@@ -4,6 +4,113 @@ import XCTest
 final class FrameTelemetryTests: XCTestCase {
     private let process = ProcessIdentity(pid: 4242, startMicroseconds: 123_456, name: "Fixture", path: "/Fixture")
 
+    func testConflictingDuplicateNumbersInvalidateBothOccurrencesAndPreserveSegments() {
+        var session = SessionRecord(target: process, configuration: RecordingConfiguration(enabled: []))
+        session.verifiedFrameLayer = "main"
+        var validator = FrameSequenceValidator()
+        let a = validator.validate(batch: HUDFrameBatch(firstSequence: 0, intervalsMS: Array(repeating: 16.67, count: 60),
+                                                        gpuTimesMS: Array(repeating: 1, count: 60), layerID: "main"),
+                                   sessionID: session.id, process: process)
+        let b = validator.validate(batch: HUDFrameBatch(firstSequence: 60, intervalsMS: Array(repeating: 16.67, count: 60),
+                                                        gpuTimesMS: Array(repeating: 1, count: 60), layerID: "main"),
+                                   sessionID: session.id, process: process)
+        let conflict = validator.validate(batch: HUDFrameBatch(firstSequence: 119, intervalsMS: [33.33],
+                                                               gpuTimesMS: [5], layerID: "main"),
+                                          sessionID: session.id, process: process)
+        let analysis = FrameAnalyzer.analyze(session: session, frames: a + b + conflict)
+        XCTAssertEqual(analysis.level, .trustedSegments)
+        XCTAssertEqual(analysis.eligibleFrames, 119)
+        XCTAssertEqual(analysis.exclusions["重复或冲突序号"], 2)
+        XCTAssertEqual(analysis.exclusions.values.reduce(0, +), analysis.totalFrames - analysis.eligibleFrames)
+        XCTAssertNil(analysis.fullStatistics)
+        XCTAssertEqual(analysis.segments.first?.statistics.validCount, 119)
+        let eligible = FrameAnalyzer.eligibility(session: session, frames: a + b + conflict)
+        XCTAssertNil(eligible[b.last!.id])
+        XCTAssertNil(eligible[conflict[0].id])
+    }
+
+    func testPeriodicResetSingleBatchNeverBecomesTrustedSegment() {
+        var session = SessionRecord(target: process, configuration: RecordingConfiguration(enabled: []))
+        session.verifiedFrameLayer = "main"
+        var validator = FrameSequenceValidator()
+        var frames: [FrameSample] = []
+        for _ in 0..<4 {
+            frames += validator.validate(batch: HUDFrameBatch(firstSequence: 0, intervalsMS: Array(repeating: 16.67, count: 60),
+                                                               gpuTimesMS: Array(repeating: 1, count: 60), layerID: "main"),
+                                         sessionID: session.id, process: process)
+        }
+        let analysis = FrameAnalyzer.analyze(session: session, frames: frames)
+        XCTAssertEqual(analysis.level, .hardwareOnly)
+        XCTAssertEqual(analysis.eligibleFrames, 0)
+        XCTAssertTrue(analysis.segments.isEmpty)
+        XCTAssertEqual(analysis.exclusions.values.reduce(0, +), analysis.totalFrames)
+    }
+
+    func testMissingBatchOrdinalCutsOtherwiseContinuousNumbers() {
+        var session = SessionRecord(target: process, configuration: RecordingConfiguration(enabled: []))
+        session.verifiedFrameLayer = "main"
+        var validator = FrameSequenceValidator()
+        let first = validator.validate(batch: HUDFrameBatch(firstSequence: 0, intervalsMS: Array(repeating: 16.67, count: 60),
+                                                            gpuTimesMS: Array(repeating: 1, count: 60), layerID: "main", ordinal: 1),
+                                       sessionID: session.id, process: process)
+        let afterMissingBatch = validator.validate(batch: HUDFrameBatch(firstSequence: 60, intervalsMS: Array(repeating: 16.67, count: 60),
+                                                                        gpuTimesMS: Array(repeating: 1, count: 60), layerID: "main", ordinal: 3),
+                                                  sessionID: session.id, process: process)
+        let analysis = FrameAnalyzer.analyze(session: session, frames: first + afterMissingBatch)
+        XCTAssertEqual(analysis.level, .hardwareOnly)
+        XCTAssertEqual(analysis.boundaries["序号、批次或日志文件边界"], 1)
+        XCTAssertEqual(analysis.exclusions["不足两个连续批次或 60 帧"], 120)
+    }
+
+    func testLogFileReplacementCutsAContinuousFrameNumberStream() {
+        var session = SessionRecord(target: process, configuration: RecordingConfiguration(enabled: []))
+        session.verifiedFrameLayer = "main"
+        var validator = FrameSequenceValidator()
+        let first = validator.validate(batch: HUDFrameBatch(firstSequence: 0, intervalsMS: Array(repeating: 16.67, count: 60),
+                                                            gpuTimesMS: Array(repeating: 1, count: 60), layerID: "main",
+                                                            fileOffset: 100, fileNumber: 1, ordinal: 1),
+                                       sessionID: session.id, process: process)
+        let rotated = validator.validate(batch: HUDFrameBatch(firstSequence: 60, intervalsMS: Array(repeating: 16.67, count: 60),
+                                                              gpuTimesMS: Array(repeating: 1, count: 60), layerID: "main",
+                                                              fileOffset: 0, fileNumber: 2, ordinal: 2),
+                                         sessionID: session.id, process: process)
+        let analysis = FrameAnalyzer.analyze(session: session, frames: first + rotated)
+        XCTAssertEqual(analysis.level, .hardwareOnly)
+        XCTAssertEqual(analysis.boundaries["序号、批次或日志文件边界"], 1)
+    }
+
+    func testExternalLogThresholds() {
+        let g = ExternalLogPolicy.gib
+        XCTAssertEqual(ExternalLogPolicy.alert(logicalBytes: 0, freeBytes: 50*g, sustainedGrowthBytesPerSecond: 0), .normal)
+        XCTAssertEqual(ExternalLogPolicy.alert(logicalBytes: g, freeBytes: 50*g, sustainedGrowthBytesPerSecond: 0), .warning)
+        XCTAssertEqual(ExternalLogPolicy.alert(logicalBytes: 5*g/2, freeBytes: 50*g, sustainedGrowthBytesPerSecond: 0), .critical)
+        XCTAssertEqual(ExternalLogPolicy.alert(logicalBytes: 3*g, freeBytes: 50*g, sustainedGrowthBytesPerSecond: 0), .stopRecording)
+        XCTAssertEqual(ExternalLogPolicy.alert(logicalBytes: 0, freeBytes: 4*g, sustainedGrowthBytesPerSecond: 0), .stopRecording)
+    }
+
+    func testSparseLogTriggersQuotaWithoutAllocatingThreeGiB() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let log = root.appendingPathComponent("quota.cxlog")
+        XCTAssertTrue(FileManager.default.createFile(atPath: log.path, contents: nil))
+        let writer = try FileHandle(forWritingTo: log)
+        try writer.truncate(atOffset: 3 * ExternalLogPolicy.gib)
+        try writer.close()
+        let target = try XCTUnwrap(ProcessCatalog.identity(pid: ProcessInfo.processInfo.processIdentifier))
+        let monitor = ExternalLogMonitor()
+        let collector = LogHealthCollector()
+        monitor.start(url: log, target: target, onReading: { health, _ in Task { await collector.set(health) } }, onIssue: { _ in })
+        try await Task.sleep(for: .milliseconds(500))
+        monitor.stop()
+        let latest = await collector.latest
+        let health = try XCTUnwrap(latest)
+        XCTAssertEqual(health.alert, .stopRecording)
+        XCTAssertEqual(health.logicalBytes, 3 * ExternalLogPolicy.gib)
+        XCTAssertLessThan(health.allocatedBytes, ExternalLogPolicy.gib)
+        XCTAssertGreaterThan(health.volumeFreeBytes, 5 * ExternalLogPolicy.gib)
+    }
+
     func testVerifiedStatisticsRequireLayerSourceProcessAndValidity() {
         var session = SessionRecord(target: process, configuration: RecordingConfiguration(enabled: []))
         let unknown = FrameSample(sessionID: session.id, sourceID: FrameStatisticsEngine.hudSourceID,
@@ -35,13 +142,12 @@ final class FrameTelemetryTests: XCTestCase {
         XCTAssertNil(FrameStatisticsEngine.verifiedResult(session: session, frames: [named, otherLayer]).statistics)
         let result = FrameStatisticsEngine.verifiedResult(session: session,
                                                           frames: [unknown, named, reused, wrongSource, invalid])
-        XCTAssertEqual(result.statistics?.validCount, 1)
-        XCTAssertEqual(result.statistics?.invalidCount, 1)
-        XCTAssertEqual(result.statistics?.averageFPS ?? 0, 50, accuracy: 0.001)
+        XCTAssertNil(result.statistics)
+        XCTAssertEqual(FrameAnalyzer.analyze(session: session, frames: [unknown, named, reused, wrongSource, invalid]).eligibleFrames, 0)
         let crossOver = FrameSample(sessionID: session.id, sourceID: FrameStatisticsEngine.crossOverHUDSourceID,
                                     process: process, layerID: "main", epoch: 0, sequence: 10,
                                     presentIntervalMS: 16.67, gpuTimeMS: 1, logBatchTime: Date())
-        XCTAssertEqual(FrameStatisticsEngine.verifiedResult(session: session, frames: [crossOver]).statistics?.sourceID,
+        XCTAssertEqual(FrameAnalyzer.analyze(session: session, frames: [crossOver]).sourceID,
                        FrameStatisticsEngine.crossOverHUDSourceID)
         XCTAssertNil(FrameStatisticsEngine.verifiedResult(session: session, frames: [named, crossOver]).statistics)
         session.frameStatisticsUnavailableReason = "多图层"
@@ -83,7 +189,7 @@ final class FrameTelemetryTests: XCTestCase {
         XCTAssertEqual(reset.first?.reason, "Frame sequence reset; new epoch")
     }
 
-    func testOneHUDCounterResetCanBeCombinedButRepeatedResetsBlockStatistics() {
+    func testOneHUDCounterResetCannotBeCombinedAndSingleResetBatchIsUnqualified() {
         var session = SessionRecord(target: process, configuration: RecordingConfiguration(enabled: []))
         session.verifiedFrameLayer = "main"
         let now = Date()
@@ -96,14 +202,14 @@ final class FrameTelemetryTests: XCTestCase {
                                                               loggedAt: now.addingTimeInterval(10), layerID: "main"),
                                        sessionID: session.id, process: process)
         let once = FrameStatisticsEngine.verifiedResult(session: session, frames: before + after)
-        XCTAssertEqual(once.statistics?.validCount, 14)
-        XCTAssertEqual(once.statistics?.averageFPS ?? 0, 1000 * 14 / 390, accuracy: 0.001)
+        XCTAssertNil(once.statistics)
+        XCTAssertEqual(FrameAnalyzer.analyze(session: session, frames: before + after).level, .hardwareOnly)
         let repeated = validator.validate(batch: HUDFrameBatch(firstSequence: 0, intervalsMS: [16.67],
                                                                  gpuTimesMS: [1], loggedAt: now.addingTimeInterval(11),
                                                                  layerID: "main"), sessionID: session.id, process: process)
         let blocked = FrameStatisticsEngine.verifiedResult(session: session, frames: before + after + repeated)
         XCTAssertNil(blocked.statistics)
-        XCTAssertEqual(blocked.reason, "HUD 帧号在相邻批次反复重置，无法确认唯一帧身份")
+        XCTAssertEqual(blocked.reason, "没有跨两个连续 HUD 批次且达到 60 帧的可信区间")
     }
 
     func testFrameSeriesAndScenesDoNotInventIdentityOrTime() {
@@ -148,23 +254,25 @@ final class FrameTelemetryTests: XCTestCase {
     func testMultipleLayersInvalidateLiveAndHistoryStatistics() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = try TelemetryStore(url: root.appendingPathComponent("telemetry.sqlite"))
-        let target = try XCTUnwrap(ProcessCatalog.identity(pid: ProcessInfo.processInfo.processIdentifier))
-        let coordinator = RecordingCoordinator(store: store)
-        try await coordinator.start(target: target, configuration: RecordingConfiguration(enabled: []), expectsHUD: true)
-        await coordinator.ingestMetal(MetalWindowReading(pid: target.pid, fps: 60, meanDisplayIntervalMS: 16.67,
-                                                          frameCount: 60, windowSeconds: 1, wallTime: Date(), layer: "main", layerCount: 1))
-        await coordinator.ingestHUD(HUDFrameBatch(firstSequence: 10, intervalsMS: [16.67, 16.67], gpuTimesMS: [1, 1]), from: target)
-        let before = await coordinator.status()
-        XCTAssertNotNil(before.frameStatistics)
-        await coordinator.ingestMetal(MetalWindowReading(pid: target.pid, fps: 60, meanDisplayIntervalMS: 16.67,
-                                                          frameCount: 60, windowSeconds: 1, wallTime: Date(), layer: "other", layerCount: 2))
-        let after = await coordinator.status()
-        XCTAssertNil(after.frameStatistics)
-        await coordinator.stop()
-        let final = await coordinator.status()
-        let id = try XCTUnwrap(final.session?.id)
-        let snapshot = try await store.snapshot(id: id)
-        XCTAssertNotNil(snapshot.session.frameStatisticsUnavailableReason)
+        var session = SessionRecord(target: process, configuration: RecordingConfiguration(enabled: []))
+        session.verifiedFrameLayer = "main"
+        try await store.saveSession(session)
+        var validator = FrameSequenceValidator()
+        let first = validator.validate(batch: HUDFrameBatch(firstSequence: 10, intervalsMS: Array(repeating: 16.67, count: 60),
+                                                            gpuTimesMS: Array(repeating: 1, count: 60), layerID: "main"),
+                                       sessionID: session.id, process: process)
+        let second = validator.validate(batch: HUDFrameBatch(firstSequence: 70, intervalsMS: Array(repeating: 16.67, count: 60),
+                                                             gpuTimesMS: Array(repeating: 1, count: 60), layerID: "main"),
+                                        sessionID: session.id, process: process)
+        XCTAssertEqual(FrameAnalyzer.analyze(session: session, frames: first + second).level, .completeFrames)
+        let changed = validator.validate(batch: HUDFrameBatch(firstSequence: 130, intervalsMS: Array(repeating: 16.67, count: 60),
+                                                              gpuTimesMS: Array(repeating: 1, count: 60), layerID: nil),
+                                         sessionID: session.id, process: process)
+        try await store.appendFrames(first + second + changed)
+        let snapshot = try await store.snapshot(id: session.id)
+        XCTAssertNil(snapshot.frameAnalysis.fullStatistics)
+        XCTAssertEqual(snapshot.frameAnalysis.level, .trustedSegments)
+        XCTAssertEqual(snapshot.frameAnalysis.segments.first?.statistics.validCount, 120)
     }
 
     func testLiveAndReopenedHistoryUseSameVerifiedStatistics() async throws {
@@ -176,14 +284,24 @@ final class FrameTelemetryTests: XCTestCase {
         await coordinator.ingestMetal(MetalWindowReading(pid: target.pid, fps: 60, meanDisplayIntervalMS: 16.67,
                                                           frameCount: 60, windowSeconds: 1, wallTime: Date(),
                                                           layer: "main", layerCount: 1))
-        await coordinator.ingestHUD(HUDFrameBatch(firstSequence: 10, intervalsMS: [10, 20, 30],
-                                                   gpuTimesMS: [1, 2, 3]), from: target)
+        await coordinator.ingestHUD(HUDFrameBatch(firstSequence: 10, intervalsMS: Array(repeating: 10, count: 30),
+                                                   gpuTimesMS: Array(repeating: 1, count: 30)), from: target)
+        await coordinator.ingestHUD(HUDFrameBatch(firstSequence: 40, intervalsMS: Array(repeating: 20, count: 30),
+                                                   gpuTimesMS: Array(repeating: 2, count: 30)), from: target)
         let liveStatus = await coordinator.status()
         let live = try XCTUnwrap(liveStatus.frameStatistics)
         await coordinator.stop()
         let sessionID = try XCTUnwrap(liveStatus.session?.id)
         let reopened = try TelemetryStore(url: root.appendingPathComponent("telemetry.sqlite"))
         let snapshot = try await reopened.snapshot(id: sessionID)
+        XCTAssertEqual(snapshot.hudBatches.count, 2)
+        XCTAssertEqual(snapshot.frameAnalysis.level, .completeFrames)
+        let persistedAnalysis = try await reopened.frameAnalysis(id: sessionID)
+        XCTAssertEqual(persistedAnalysis.eligibleFrames, 60)
+        let frameCSV = root.appendingPathComponent("eligible.csv")
+        try await reopened.exportFramesCSV(id: sessionID, to: frameCSV)
+        let exported = try String(contentsOf: frameCSV, encoding: .utf8)
+        XCTAssertEqual(exported.components(separatedBy: ",\"true\",").count - 1, 60)
         let history = try XCTUnwrap(FrameStatisticsEngine.verifiedResult(session: snapshot.session,
                                                                           frames: snapshot.frames).statistics)
         XCTAssertEqual(history.averageFPS, live.averageFPS)
@@ -212,7 +330,8 @@ final class FrameTelemetryTests: XCTestCase {
         await coordinator.ingestHUD(HUDFrameBatch(firstSequence: 2, intervalsMS: [16.67], gpuTimesMS: [1]), from: target)
         let verified = await coordinator.status()
         XCTAssertEqual(verified.session?.verifiedFrameLayer, "CAMetalLayer: WineMetalView")
-        XCTAssertEqual(verified.frameStatistics?.validCount, 1)
+        XCTAssertNil(verified.frameStatistics)
+        XCTAssertEqual(verified.session?.verifiedFrameLayer, "CAMetalLayer: WineMetalView")
         await coordinator.stop()
     }
 
@@ -240,15 +359,74 @@ final class FrameTelemetryTests: XCTestCase {
         let batches = await collector.batches
         XCTAssertEqual(batches.count, 1)
         XCTAssertEqual(batches.first?.firstSequence, 3)
+        XCTAssertEqual(batches.first?.threadTag, "42")
+        XCTAssertEqual(batches.first?.ordinal, 1)
+        XCTAssertEqual(batches.first?.fileOffset, UInt64("older[999:1] metal-HUD: 1,1,1,16.67,1\nother[999:1] metal-HUD: 2,1,1,33.33,2\n".utf8.count))
+        XCTAssertNotNil(batches.first?.fileNumber)
         XCTAssertEqual(HUDLogFollower.taggedPID(in: "YuanShen.exe[\(target.pid):42] metal-HUD: 3,1,1,16.67,1"), target.pid)
         XCTAssertNil(HUDLogFollower.taggedPID(in: "metal-HUD: 3,1,1,16.67,1"))
         let saved = try String(contentsOf: log, encoding: .utf8)
         XCTAssertTrue(saved.contains("older[999:1]"))
         XCTAssertTrue(saved.contains("YuanShen.exe[\(target.pid):42]"))
     }
+
+    func testExternalHUDLogRotationRetainsNewFileMetadata() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let log = root.appendingPathComponent("game.cxlog")
+        try Data().write(to: log)
+        let target = try XCTUnwrap(ProcessCatalog.identity(pid: ProcessInfo.processInfo.processIdentifier))
+        let follower = HUDLogFollower()
+        let collector = HUDTestCollector()
+        try follower.start(logURL: log, target: target, onBatch: { batch in Task { await collector.append(batch) } }, onIssue: { _ in })
+        let first = "YuanShen.exe[\(target.pid):11] metal-HUD: 1,1,1,16.67,1\n"
+        try Data(first.utf8).write(to: log)
+        try await Task.sleep(for: .milliseconds(250))
+        let rotated = root.appendingPathComponent("game.cxlog.1")
+        try FileManager.default.moveItem(at: log, to: rotated)
+        let second = "YuanShen.exe[\(target.pid):22] metal-HUD: 2,1,1,16.67,1\n"
+        try Data(second.utf8).write(to: log)
+        try await Task.sleep(for: .milliseconds(250))
+        follower.stopReading()
+        try await Task.sleep(for: .milliseconds(50))
+        let batches = await collector.batches
+        XCTAssertEqual(batches.count, 2)
+        XCTAssertNotEqual(batches[0].fileNumber, batches[1].fileNumber)
+        XCTAssertEqual(batches[1].fileOffset, 0)
+        XCTAssertEqual(batches[1].ordinal, 2)
+    }
+
+    func testExternalHUDReaderFindsFramesAfterMsyncFlood() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let log = root.appendingPathComponent("flood.cxlog")
+        try Data().write(to: log)
+        let target = try XCTUnwrap(ProcessCatalog.identity(pid: ProcessInfo.processInfo.processIdentifier))
+        let follower = HUDLogFollower()
+        let collector = HUDTestCollector()
+        try follower.start(logURL: log, target: target, onBatch: { batch in Task { await collector.append(batch) } }, onIssue: { _ in })
+        let noise = String(repeating: "msync: warn: node memory pool exhausted\n", count: 25_000)
+        let hud = "YuanShen.exe[\(target.pid):42] metal-HUD: 100,1,1,16.67,1\n"
+        let writer = try FileHandle(forWritingTo: log)
+        try writer.write(contentsOf: Data((noise + hud).utf8))
+        try writer.close()
+        try await Task.sleep(for: .milliseconds(600))
+        follower.stopReading()
+        try await Task.sleep(for: .milliseconds(50))
+        let batches = await collector.batches
+        XCTAssertEqual(batches.count, 1)
+        XCTAssertEqual(batches.first?.fileOffset, UInt64(noise.utf8.count))
+        XCTAssertEqual(batches.first?.firstSequence, 100)
+    }
 }
 
 private actor HUDTestCollector {
     private(set) var batches: [HUDFrameBatch] = []
     func append(_ batch: HUDFrameBatch) { batches.append(batch) }
+}
+
+private actor LogHealthCollector {
+    private(set) var latest: ExternalLogHealth?
+    func set(_ health: ExternalLogHealth) { latest = health }
 }

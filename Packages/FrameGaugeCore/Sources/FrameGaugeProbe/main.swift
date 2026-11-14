@@ -23,14 +23,15 @@ if arguments.first == "inspect" {
         let store = try TelemetryStore(url: URL(fileURLWithPath: arguments[1]).standardizedFileURL)
         guard let session = try await store.sessions().first else { exit(2) }
         let snapshot = try await store.snapshot(id: session.id)
-        let verified = FrameStatisticsEngine.verifiedResult(session: snapshot.session, frames: snapshot.frames)
+        let analysis = snapshot.frameAnalysis
         print("frames=\(snapshot.frames.count) samples=\(snapshot.samples.count) verified_layer=\(session.verifiedFrameLayer ?? "none")")
-        if let statistics = verified.statistics {
-            print("source=\(statistics.sourceID) valid=\(statistics.validCount) coverage=\(statistics.coverage.map(String.init(describing:)) ?? "none") " +
+        print("level=\(analysis.level.rawValue) source=\(analysis.sourceID ?? "none") valid=\(analysis.eligibleFrames)/\(analysis.totalFrames) coverage=\(analysis.coverage.map(String.init(describing:)) ?? "none") segments=\(analysis.segments.count) exclusions=\(analysis.exclusions) boundaries=\(analysis.boundaries)")
+        if let statistics = analysis.fullStatistics ?? analysis.segments.max(by: { $0.statistics.validCount < $1.statistics.validCount })?.statistics {
+            print("range=\(statistics.firstBatchTime)...\(statistics.lastBatchTime) source=\(statistics.sourceID) valid=\(statistics.validCount) coverage=\(statistics.coverage.map(String.init(describing:)) ?? "none") " +
                   "fps=\(statistics.averageFPS.map(String.init(describing:)) ?? "none") " +
                   "low1=\(statistics.onePercentLowFPS.map(String.init(describing:)) ?? "none") " +
                   "p99ms=\(statistics.p99MS.map(String.init(describing:)) ?? "none")")
-        } else { print("verified_frame_statistics_unavailable=\(verified.reason ?? "unknown reason")") }
+        } else { print("verified_frame_statistics_unavailable=\(analysis.reason ?? "unknown reason")") }
     } catch { fputs("Inspect failed: \(error)\n", stderr); exit(2) }
     exit(0)
 }
@@ -46,6 +47,8 @@ if arguments.first == "record-crossover-hud" {
         let store = try TelemetryStore(url: folder.appendingPathComponent("recording.sqlite"))
         let coordinator = RecordingCoordinator(store: store)
         let follower = HUDLogFollower()
+        let logMonitor = ExternalLogMonitor()
+        let logState = ProbeLogState()
         var configuration = RecordingConfiguration()
         configuration.enabled.formUnion([.cpuTemperature, .gpuTemperature, .fanRPM, .cpuEFrequency, .cpuPFrequency,
                                          .cpuFrequency, .gpuFrequency, .cpuSensorPower, .gpuSensorPower, .batteryPower,
@@ -59,10 +62,40 @@ if arguments.first == "record-crossover-hud" {
                 Task { await coordinator.recordCollectorIssue(issue, source: FrameStatisticsEngine.crossOverHUDSourceID) }
             })
         } catch { await coordinator.stop(reason: "External HUD log attach failed"); throw error }
-        try await Task.sleep(for: .seconds(seconds))
+        guard let monitoringSessionID = await coordinator.status().session?.id else { throw StoreError.sessionMissing }
+        logMonitor.start(url: logURL, target: target, onReading: { health, save in
+            Task {
+                await logState.update(health)
+                if save { try? await store.append(health.samples(sessionID: monitoringSessionID, path: logURL.path)) }
+            }
+        }, onIssue: { issue in
+            Task { await coordinator.recordCollectorIssue(issue, source: "CrossOver log filesystem metadata") }
+        })
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline, ProcessCatalog.stillRunning(target), !(await logState.quotaReached) {
+            try await Task.sleep(for: .seconds(1))
+        }
+        let quotaReached = await logState.quotaReached
+        if quotaReached {
+            fputs("CrossOver log reached 3 GiB or volume free space fell below 5 GiB. FrameGauge recording stops; please exit the game normally.\n", stderr)
+        }
         follower.stopReading()
         try await Task.sleep(for: .milliseconds(200))
-        await coordinator.stop(reason: "CrossOver HUD probe duration reached")
+        await coordinator.stop(reason: quotaReached ? "External log quota reached; game remains running" : "CrossOver HUD probe duration reached")
+        if ProcessCatalog.stillRunning(target) {
+            fputs("FrameGauge recording ended; external log monitoring continues until the game exits normally.\n", stderr)
+        }
+        var quotaReminderSent = quotaReached
+        while ProcessCatalog.stillRunning(target) {
+            try await Task.sleep(for: .seconds(5))
+            if let health = await logState.latest, health.alert == .stopRecording, !quotaReminderSent {
+                fputs("External log reached 3 GiB or volume free space fell below 5 GiB. Please exit the game normally.\n", stderr)
+                quotaReminderSent = true
+            }
+        }
+        logMonitor.stop()
+        // Let metadata samples already queued by the timer reach the store.
+        try await Task.sleep(for: .milliseconds(250))
         let status = await coordinator.status()
         guard let id = status.session?.id else { exit(2) }
         let snapshot = try await store.snapshot(id: id)
@@ -114,12 +147,11 @@ if arguments.first == "export" {
     do {
         let store = try TelemetryStore(url: database)
         guard let session = try await store.sessions().first else { fputs("No session in database\n", stderr); exit(2) }
-        let snapshot = try await store.snapshot(id: session.id)
         let folder = database.deletingLastPathComponent()
-        try SessionExporter.csv(snapshot).write(to: folder.appendingPathComponent("recording.csv"), atomically: true, encoding: .utf8)
-        try SessionExporter.json(snapshot).write(to: folder.appendingPathComponent("recording.json"), options: .atomic)
+        try await store.exportSamplesCSV(id: session.id, to: folder.appendingPathComponent("recording.csv"))
+        try await store.exportSessionJSON(id: session.id, to: folder.appendingPathComponent("recording.json"))
         try await store.exportFramesCSV(id: session.id, to: folder.appendingPathComponent("frames.csv"))
-        print("exported \(snapshot.samples.count) samples and \(snapshot.issues.count) collector issues")
+        print("exported streaming CSV and JSON for session \(session.id)")
     } catch { fputs("Export failed: \(error)\n", stderr); exit(2) }
     exit(0)
 }
@@ -127,6 +159,14 @@ if arguments.first == "export" {
 actor HUDTargetState {
     private(set) var identity: ProcessIdentity?
     func set(_ value: ProcessIdentity) { identity = value }
+}
+actor ProbeLogState {
+    private(set) var latest: ExternalLogHealth?
+    private(set) var quotaReached = false
+    func update(_ reading: ExternalLogHealth) {
+        latest = reading
+        if reading.alert == .stopRecording { quotaReached = true }
+    }
 }
 let recording = arguments.first == "record" || arguments.first == "record-full"
 let pid = (recording ? arguments.dropFirst().first : arguments.first).flatMap(Int32.init) ?? ProcessInfo.processInfo.processIdentifier

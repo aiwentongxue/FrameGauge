@@ -4,10 +4,17 @@ import FrameGaugeCore
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
-        TabView {
-            DashboardView().tabItem { Label("录制", systemImage: "record.circle") }
-            ConfigurationView().tabItem { Label("采集配置", systemImage: "slider.horizontal.3") }
-            HistoryView().tabItem { Label("历史记录", systemImage: "clock.arrow.circlepath") }
+        VStack(spacing: 4) {
+            if let warning = model.externalLogWarning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+            }
+            TabView {
+                DashboardView().tabItem { Label("录制", systemImage: "record.circle") }
+                ConfigurationView().tabItem { Label("采集配置", systemImage: "slider.horizontal.3") }
+                HistoryView().tabItem { Label("历史记录", systemImage: "clock.arrow.circlepath") }
+            }
         }
         .padding(16)
         .alert("FrameGauge", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
@@ -85,6 +92,15 @@ private struct DashboardView: View {
             GroupBox("逐帧 Present Interval · Metal HUD") {
                 VStack(alignment: .leading, spacing: 7) {
                     Text(model.status.frameStatus).font(.caption).foregroundStyle(.secondary)
+                    if let analysis = model.status.frameAnalysis {
+                        Text("统计范围：\(analysis.level.title) · 有效 \(analysis.eligibleFrames)/\(analysis.totalFrames) 帧 · 覆盖率 \(analysis.coverage.map { String(format: "%.1f%%", 100 * $0) } ?? "—") · 分段 \(analysis.segments.count)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let log = model.externalLogHealth {
+                        Text("CrossOver 日志：\(ByteCountFormatter.string(fromByteCount: Int64(log.logicalBytes), countStyle: .binary)) · 磁盘占用 \(ByteCountFormatter.string(fromByteCount: Int64(log.allocatedBytes), countStyle: .binary)) · 增长 \(ByteCountFormatter.string(fromByteCount: Int64(log.growthBytesPerSecond), countStyle: .binary))/s · 卷剩余 \(ByteCountFormatter.string(fromByteCount: Int64(log.volumeFreeBytes), countStyle: .binary))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let warning = model.externalLogWarning { Text(warning).font(.caption).foregroundStyle(.orange) }
                     if let statistics = model.status.frameStatistics {
                         Text("来源：\(statistics.sourceID) · PID \(statistics.process.pid) · 图层 \(statistics.layerID ?? "未识别") · 批次 \(statistics.firstBatchTime.formatted(date: .omitted, time: .standard))–\(statistics.lastBatchTime.formatted(date: .omitted, time: .standard)) · \(statistics.precision.rawValue) · 有效帧")
                             .font(.caption2).foregroundStyle(.secondary)
@@ -304,8 +320,10 @@ private struct HistoryView: View {
                     Text("时长：\(Int((snapshot.session.endedAt ?? Date()).timeIntervalSince(snapshot.session.startedAt))) 秒 · 样本：\(snapshot.samples.count) · 标记：\(snapshot.markers.count) · 采集错误：\(snapshot.issues.count)")
                     Text("逐帧记录：\(snapshot.frames.count) · Metal HUD 日志批次精度 · 来源与窗口 FPS 分开")
                         .font(.caption).foregroundStyle(.secondary)
-                    let verified = FrameStatisticsEngine.verifiedResult(session: snapshot.session, frames: snapshot.frames)
-                    if let frameStats = verified.statistics {
+                    let analysis = snapshot.frameAnalysis
+                    Text("逐帧等级：\(analysis.level.title) · 有效 \(analysis.eligibleFrames)/\(analysis.totalFrames) 帧 · 覆盖率 \(analysis.coverage.map { String(format: "%.1f%%", 100 * $0) } ?? "—") · 可信分段 \(analysis.segments.count)")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let frameStats = analysis.fullStatistics ?? analysis.segments.max(by: { $0.statistics.validCount < $1.statistics.validCount })?.statistics {
                         Text("来源：\(frameStats.sourceID) · PID \(frameStats.process.pid) · 图层 \(frameStats.layerID ?? "未识别") · 批次 \(frameStats.firstBatchTime.formatted())–\(frameStats.lastBatchTime.formatted()) · \(frameStats.precision.rawValue) · 有效帧")
                             .font(.caption2).foregroundStyle(.secondary)
                         Text("平均 \(frameStats.averageFPS.map { String(format: "%.2f", $0) } ?? "—") FPS · 1% Low \(frameStats.onePercentLowFPS.map { String(format: "%.2f", $0) } ?? "—") · 0.1% Low \(frameStats.pointOnePercentLowFPS.map { String(format: "%.2f", $0) } ?? "—")")
@@ -317,7 +335,7 @@ private struct HistoryView: View {
                             Text("Low FPS 尾部少于 10 帧，低样本量").font(.caption).foregroundStyle(.orange)
                         }
                     } else {
-                        Text("逐帧统计不可用：\(verified.reason ?? "没有有效 HUD 帧")。已运行的 App 保留窗口 FPS。")
+                        Text("逐帧统计不可用：\(analysis.reason ?? "没有有效 HUD 帧")。已运行的 App 保留窗口 FPS。")
                             .font(.caption).foregroundStyle(.orange)
                     }
                     ForEach(snapshot.scenes) { scene in

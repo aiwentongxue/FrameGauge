@@ -28,6 +28,9 @@ public actor TelemetryStore {
             CREATE TABLE IF NOT EXISTS frames (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), source TEXT NOT NULL, sequence INTEGER NOT NULL, timestamp REAL NOT NULL, payload BLOB NOT NULL);
             CREATE INDEX IF NOT EXISTS frames_session_sequence ON frames(session_id, source, sequence);
             CREATE TABLE IF NOT EXISTS scenes (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), timestamp REAL NOT NULL, payload BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS hud_batches (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), ordinal INTEGER, timestamp REAL NOT NULL, payload BLOB NOT NULL);
+            CREATE INDEX IF NOT EXISTS hud_batches_session_order ON hud_batches(session_id, ordinal, timestamp);
+            CREATE TABLE IF NOT EXISTS frame_analysis (session_id TEXT PRIMARY KEY REFERENCES sessions(id), version INTEGER NOT NULL, payload BLOB NOT NULL);
             """)
     }
     deinit { if let db { sqlite3_close(db) } }
@@ -115,6 +118,45 @@ public actor TelemetryStore {
             try execute("COMMIT")
         } catch { try? execute("ROLLBACK"); throw error }
     }
+    public func appendHUDBatches(_ batches: [HUDBatchEvidence]) throws {
+        guard !batches.isEmpty else { return }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            let statement = try prepare("INSERT INTO hud_batches(id,session_id,ordinal,timestamp,payload) VALUES(?,?,?,?,?)")
+            defer { sqlite3_finalize(statement) }
+            for batch in batches {
+                sqlite3_reset(statement); sqlite3_clear_bindings(statement)
+                bind(batch.id.uuidString, at: 1, to: statement)
+                bind(batch.sessionID.uuidString, at: 2, to: statement)
+                if let ordinal = batch.ordinal { sqlite3_bind_int64(statement, 3, ordinal) }
+                else { sqlite3_bind_null(statement, 3) }
+                sqlite3_bind_double(statement, 4, batch.receivedAt.timeIntervalSince1970)
+                try bind(encode(batch), at: 5, to: statement)
+                guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
+            }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+    public func saveFrameAnalysis(_ analysis: FrameAnalysisResult, sessionID: UUID) throws {
+        let statement = try prepare("INSERT OR REPLACE INTO frame_analysis(session_id,version,payload) VALUES(?,?,?)")
+        defer { sqlite3_finalize(statement) }
+        bind(sessionID.uuidString, at: 1, to: statement)
+        sqlite3_bind_int(statement, 2, Int32(analysis.version))
+        try bind(encode(analysis), at: 3, to: statement)
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
+    }
+    public func frameAnalysis(id: UUID) throws -> FrameAnalysisResult {
+        if try sessions().first(where: { $0.id == id })?.state == .recording {
+            return try snapshot(id: id).frameAnalysis
+        }
+        let statement = try prepare("SELECT version,payload FROM frame_analysis WHERE session_id=?")
+        defer { sqlite3_finalize(statement) }
+        bind(id.uuidString, at: 1, to: statement)
+        if sqlite3_step(statement) == SQLITE_ROW, sqlite3_column_int(statement, 0) == 2 {
+            return try decode(FrameAnalysisResult.self, from: payload(statement, column: 1))
+        }
+        return try snapshot(id: id).frameAnalysis
+    }
     public func saveScene(_ scene: SceneSegment) throws {
         let statement = try prepare("INSERT OR REPLACE INTO scenes(id,session_id,timestamp,payload) VALUES(?,?,?,?)")
         defer { sqlite3_finalize(statement) }
@@ -125,7 +167,7 @@ public actor TelemetryStore {
         guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
     }
     public func framePage(id: UUID, offset: Int, limit: Int = 1000) throws -> [FrameSample] {
-        let statement = try prepare("SELECT payload FROM frames WHERE session_id=? ORDER BY timestamp,sequence LIMIT ? OFFSET ?")
+        let statement = try prepare("SELECT payload FROM frames WHERE session_id=? ORDER BY rowid LIMIT ? OFFSET ?")
         defer { sqlite3_finalize(statement) }
         bind(id.uuidString, at: 1, to: statement)
         sqlite3_bind_int(statement, 2, Int32(max(1, min(limit, 10_000))))
@@ -135,7 +177,7 @@ public actor TelemetryStore {
         return result
     }
     private func page<T: Decodable>(_ type: T.Type, table: String, id: UUID, offset: Int, limit: Int = 1000) throws -> [T] {
-        let ordering = table == "frames" ? "timestamp,sequence,id" : "timestamp,id"
+        let ordering = table == "frames" ? "rowid" : (table == "hud_batches" ? "rowid" : "timestamp,id")
         let statement = try prepare("SELECT payload FROM \(table) WHERE session_id=? ORDER BY \(ordering) LIMIT ? OFFSET ?")
         defer { sqlite3_finalize(statement) }
         bind(id.uuidString, at: 1, to: statement)
@@ -146,7 +188,7 @@ public actor TelemetryStore {
         return result
     }
     private func rawPage(table: String, id: UUID, offset: Int, limit: Int = 1000) throws -> [Data] {
-        let ordering = table == "frames" ? "timestamp,sequence,id" : "timestamp,id"
+        let ordering = table == "frames" ? "rowid" : (table == "hud_batches" ? "rowid" : "timestamp,id")
         let statement = try prepare("SELECT payload FROM \(table) WHERE session_id=? ORDER BY \(ordering) LIMIT ? OFFSET ?")
         defer { sqlite3_finalize(statement) }
         bind(id.uuidString, at: 1, to: statement)
@@ -156,17 +198,48 @@ public actor TelemetryStore {
         while sqlite3_step(statement) == SQLITE_ROW { result.append(payload(statement, column: 0)) }
         return result
     }
+    private func frameRowsPage(id: UUID, offset: Int, limit: Int = 1000) throws -> [(Int64, FrameSample)] {
+        let statement = try prepare("SELECT rowid,payload FROM frames WHERE session_id=? ORDER BY rowid LIMIT ? OFFSET ?")
+        defer { sqlite3_finalize(statement) }
+        bind(id.uuidString, at: 1, to: statement)
+        sqlite3_bind_int(statement, 2, Int32(limit))
+        sqlite3_bind_int(statement, 3, Int32(offset))
+        var rows: [(Int64, FrameSample)] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            rows.append((sqlite3_column_int64(statement, 0), try decode(FrameSample.self, from: payload(statement, column: 1))))
+        }
+        return rows
+    }
+    private func frameRowID(id: UUID, sessionID: UUID) throws -> Int64? {
+        let statement = try prepare("SELECT rowid FROM frames WHERE id=? AND session_id=?")
+        defer { sqlite3_finalize(statement) }
+        bind(id.uuidString, at: 1, to: statement)
+        bind(sessionID.uuidString, at: 2, to: statement)
+        return sqlite3_step(statement) == SQLITE_ROW ? sqlite3_column_int64(statement, 0) : nil
+    }
     public func exportFramesCSV(id: UUID, to url: URL) async throws {
+        let analysis = try frameAnalysis(id: id)
+        var ranges: [(Int64, Int64, UUID)] = []
+        for segment in analysis.segments {
+            if let first = try frameRowID(id: segment.firstFrameID, sessionID: id),
+               let last = try frameRowID(id: segment.lastFrameID, sessionID: id), first <= last {
+                ranges.append((first, last, segment.id))
+            }
+        }
         guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw StoreError.database("Cannot create CSV") }
         let output = try FileHandle(forWritingTo: url)
         defer { try? output.close() }
         try output.write(contentsOf: Data(SessionExporter.frameCSVHeader.utf8))
         var offset = 0
         while true {
-            let frames = try page(FrameSample.self, table: "frames", id: id, offset: offset)
-            if frames.isEmpty { break }
-            try output.write(contentsOf: Data(frames.map(SessionExporter.frameCSVRow).joined().utf8))
-            offset += frames.count
+            let rows = try frameRowsPage(id: id, offset: offset)
+            if rows.isEmpty { break }
+            let lines = rows.map { entry in
+                let (row, frame) = entry
+                return SessionExporter.frameCSVRow(frame, segmentID: ranges.first(where: { row >= $0.0 && row <= $0.1 })?.2)
+            }
+            try output.write(contentsOf: Data(lines.joined().utf8))
+            offset += rows.count
             await Task.yield()
         }
     }
@@ -194,7 +267,7 @@ public actor TelemetryStore {
         func write(_ string: String) throws { try output.write(contentsOf: Data(string.utf8)) }
         try write("{\"session\":")
         try output.write(contentsOf: encoder.encode(session))
-        for (name, table) in [("samples", "samples"), ("markers", "markers"), ("issues", "issues"), ("frames", "frames"), ("scenes", "scenes")] {
+        for (name, table) in [("samples", "samples"), ("markers", "markers"), ("issues", "issues"), ("frames", "frames"), ("scenes", "scenes"), ("hudBatches", "hud_batches")] {
             try write(",\"\(name)\":[")
             var offset = 0
             var first = true
@@ -214,6 +287,8 @@ public actor TelemetryStore {
         let method = SessionSnapshot(session: session, samples: [], markers: [], issues: []).frameStatisticsMethod
         try write(",\"frameStatisticsMethod\":")
         try output.write(contentsOf: encoder.encode(method))
+        try write(",\"frameAnalysis\":")
+        try output.write(contentsOf: encoder.encode(try frameAnalysis(id: id)))
         try write("}\n")
     }
     public func addMarker(_ marker: EventMarker) throws {
@@ -258,7 +333,7 @@ public actor TelemetryStore {
         bind(id.uuidString, at: 1, to: issuesQuery)
         var issues: [CollectorIssue] = []
         while sqlite3_step(issuesQuery) == SQLITE_ROW { issues.append(try decode(CollectorIssue.self, from: payload(issuesQuery, column: 0))) }
-        let framesQuery = try prepare("SELECT payload FROM frames WHERE session_id=? ORDER BY timestamp,sequence")
+        let framesQuery = try prepare("SELECT payload FROM frames WHERE session_id=? ORDER BY rowid")
         defer { sqlite3_finalize(framesQuery) }
         bind(id.uuidString, at: 1, to: framesQuery)
         var frames: [FrameSample] = []
@@ -268,7 +343,15 @@ public actor TelemetryStore {
         bind(id.uuidString, at: 1, to: scenesQuery)
         var scenes: [SceneSegment] = []
         while sqlite3_step(scenesQuery) == SQLITE_ROW { scenes.append(try decode(SceneSegment.self, from: payload(scenesQuery, column: 0))) }
-        return SessionSnapshot(session: session, samples: samples, markers: markers, issues: issues, frames: frames, scenes: scenes)
+        let batchesQuery = try prepare("SELECT payload FROM hud_batches WHERE session_id=? ORDER BY rowid")
+        defer { sqlite3_finalize(batchesQuery) }
+        bind(id.uuidString, at: 1, to: batchesQuery)
+        var batches: [HUDBatchEvidence] = []
+        while sqlite3_step(batchesQuery) == SQLITE_ROW { batches.append(try decode(HUDBatchEvidence.self, from: payload(batchesQuery, column: 0))) }
+        let analysis = FrameAnalyzer.analyze(session: session, frames: frames, samples: samples)
+        try? saveFrameAnalysis(analysis, sessionID: id)
+        return SessionSnapshot(session: session, samples: samples, markers: markers, issues: issues,
+                               frames: frames, scenes: scenes, hudBatches: batches, frameAnalysis: analysis)
     }
     public func recoverInterruptedSessions() throws {
         for var session in try sessions() where session.state == .recording || session.state == .preparing || session.state == .stopping {

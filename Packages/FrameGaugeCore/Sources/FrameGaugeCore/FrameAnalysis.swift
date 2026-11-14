@@ -1,0 +1,182 @@
+import Foundation
+
+public enum FrameEvidenceLevel: String, Codable, Sendable {
+    case completeFrames, trustedSegments, windowFPS, hardwareOnly, unassociated
+    public var title: String {
+        switch self {
+        case .completeFrames: "完整可信逐帧"
+        case .trustedSegments: "可信分段逐帧"
+        case .windowFPS: "仅窗口 FPS"
+        case .hardwareOnly: "仅硬件监测"
+        case .unassociated: "无法关联游戏"
+        }
+    }
+}
+
+public struct HUDBatchEvidence: Codable, Sendable, Identifiable {
+    public let version: Int
+    public let id: UUID
+    public let sessionID: UUID
+    public let sourceID: String
+    public let process: ProcessIdentity
+    public let layerID: String?
+    public let threadTag: String?
+    public let fileNumber: UInt64?
+    public let fileOffset: UInt64?
+    public let ordinal: Int64?
+    public let firstSequence: Int64
+    public let frameCount: Int
+    public let receivedAt: Date
+
+    public init(batch: HUDFrameBatch, sessionID: UUID, sourceID: String, process: ProcessIdentity) {
+        version = 1; id = batch.id; self.sessionID = sessionID; self.sourceID = sourceID
+        self.process = process; layerID = batch.layerID; threadTag = batch.threadTag
+        fileNumber = batch.fileNumber; fileOffset = batch.fileOffset; ordinal = batch.ordinal
+        firstSequence = batch.firstSequence; frameCount = batch.intervalsMS.count; receivedAt = batch.loggedAt
+    }
+}
+
+public struct VerifiedFrameSegment: Codable, Sendable, Identifiable {
+    public let id: UUID
+    public let firstFrameID: UUID
+    public let lastFrameID: UUID
+    public let firstSequence: Int64
+    public let lastSequence: Int64
+    public let batchCount: Int
+    public let statistics: FrameStatistics
+    public init(frames: [FrameSample], batchCount: Int, statistics: FrameStatistics) {
+        let first = frames[0], last = frames[frames.count - 1]
+        id = first.id; firstFrameID = first.id; lastFrameID = last.id
+        firstSequence = first.sequence; lastSequence = last.sequence
+        self.batchCount = batchCount; self.statistics = statistics
+    }
+}
+
+public struct FrameAnalysisResult: Codable, Sendable {
+    public let version: Int
+    public let level: FrameEvidenceLevel
+    public let sourceID: String?
+    public let process: ProcessIdentity
+    public let layerID: String?
+    public let totalFrames: Int
+    public let eligibleFrames: Int
+    public let coverage: Double?
+    public let exclusions: [String: Int]
+    public let boundaries: [String: Int]
+    public let reason: String?
+    public let fullStatistics: FrameStatistics?
+    public let segments: [VerifiedFrameSegment]
+
+    public init(level: FrameEvidenceLevel, sourceID: String?, process: ProcessIdentity, layerID: String?,
+                totalFrames: Int, eligibleFrames: Int, exclusions: [String: Int], boundaries: [String: Int], reason: String?,
+                fullStatistics: FrameStatistics?, segments: [VerifiedFrameSegment]) {
+        version = 2; self.level = level; self.sourceID = sourceID; self.process = process
+        self.layerID = layerID; self.totalFrames = totalFrames; self.eligibleFrames = eligibleFrames
+        coverage = totalFrames > 0 ? Double(eligibleFrames) / Double(totalFrames) : nil
+        self.exclusions = exclusions; self.boundaries = boundaries
+        self.reason = reason; self.fullStatistics = fullStatistics
+        self.segments = segments
+    }
+}
+
+public enum FrameAnalyzer {
+    private struct SequenceKey: Hashable {
+        let source: String
+        let process: String
+        let epoch: Int
+        let sequence: Int64
+    }
+
+    public static func eligibility(session: SessionRecord, frames: [FrameSample]) -> [UUID: UUID] {
+        let analysis = analyze(session: session, frames: frames)
+        let positions = Dictionary(uniqueKeysWithValues: frames.enumerated().map { ($0.element.id, $0.offset) })
+        var result: [UUID: UUID] = [:]
+        for segment in analysis.segments {
+            guard let first = positions[segment.firstFrameID], let last = positions[segment.lastFrameID], first <= last else { continue }
+            for frame in frames[first...last] { result[frame.id] = segment.id }
+        }
+        return result
+    }
+
+    /// Frames must arrive in log order. SQLite readers use insertion rowid, not
+    /// sequence order, so a reset or reordered batch cannot be hidden by sorting.
+    public static func analyze(session: SessionRecord, frames: [FrameSample], samples: [MetricSample] = []) -> FrameAnalysisResult {
+        let relevant = frames.filter { $0.sessionID == session.id }
+        let sources = Set(relevant.map(\.sourceID))
+        let namedLayer = session.verifiedFrameLayer?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let layer = namedLayer?.isEmpty == false ? namedLayer : nil
+        var exclusions: [String: Int] = [:]
+        var boundaries: [String: Int] = [:]
+        func fallback(_ reason: String) -> FrameAnalysisResult {
+            let level: FrameEvidenceLevel = samples.contains(where: { $0.metric == .fps && $0.validity == .valid && $0.value != nil })
+                ? .windowFPS : (ProcessCatalog.stillRunning(session.target) || !samples.isEmpty ? .hardwareOnly : .unassociated)
+            return FrameAnalysisResult(level: level, sourceID: relevant.first?.sourceID, process: session.target,
+                                       layerID: layer, totalFrames: relevant.count, eligibleFrames: 0,
+                                       exclusions: exclusions, boundaries: boundaries, reason: reason, fullStatistics: nil, segments: [])
+        }
+        guard !relevant.isEmpty else { return fallback("没有目标进程的 HUD 逐帧记录") }
+        guard sources.count == 1, let source = sources.first else { return fallback("逐帧来源混合") }
+        guard source == FrameStatisticsEngine.hudSourceID || source == FrameStatisticsEngine.crossOverHUDSourceID else {
+            return fallback("来源不是经过识别的 Metal HUD 逐帧日志")
+        }
+        guard relevant.allSatisfy({ $0.process.id == session.target.id }) else { return fallback("PID 启动实例不一致") }
+        guard let layer else { return fallback("图层未验证，无法生成可靠的逐帧统计") }
+        // A permanent layer-identity failure cannot be repaired by number continuity.
+        if let blocked = session.frameStatisticsUnavailableReason,
+           blocked.contains("图层") { return fallback(blocked) }
+
+        let groups = Dictionary(grouping: relevant, by: { SequenceKey(source: $0.sourceID, process: $0.process.id,
+                                                                       epoch: $0.epoch, sequence: $0.sequence) })
+        let conflicted = Set(groups.values.filter { $0.count > 1 }.flatMap { $0.map(\.id) })
+        var runs: [[FrameSample]] = []
+        var current: [FrameSample] = []
+        func finish() { if !current.isEmpty { runs.append(current); current = [] } }
+        for frame in relevant {
+            var exclusion: String?
+            if frame.layerID != layer { exclusion = "未验证或变化的图层" }
+            else if conflicted.contains(frame.id) { exclusion = "重复或冲突序号" }
+            else if frame.validity != .valid || !(frame.presentIntervalMS?.isFinite ?? false) || (frame.presentIntervalMS ?? 0) <= 0 {
+                exclusion = frame.reason ?? "无效帧"
+            }
+            if let exclusion {
+                exclusions[exclusion, default: 0] += 1; finish(); continue
+            }
+            if let previous = current.last,
+               (frame.epoch != previous.epoch || frame.sequence != previous.sequence + 1 ||
+                frame.logBatchTime < previous.logBatchTime ||
+                (frame.batchID != previous.batchID && frame.batchOrdinal != nil && previous.batchOrdinal != nil &&
+                 frame.batchOrdinal != previous.batchOrdinal! + 1) ||
+                (frame.batchID != previous.batchID && frame.logFileNumber != nil && previous.logFileNumber != nil &&
+                 frame.logFileNumber != previous.logFileNumber) ||
+                (frame.batchID != previous.batchID && frame.logFileNumber == previous.logFileNumber &&
+                 frame.logFileOffset != nil && previous.logFileOffset != nil &&
+                 frame.logFileOffset! <= previous.logFileOffset!)) {
+                boundaries["序号、批次或日志文件边界", default: 0] += 1
+                finish()
+            }
+            current.append(frame)
+        }
+        finish()
+        var segments: [VerifiedFrameSegment] = []
+        var qualifiedIDs: Set<UUID> = []
+        for run in runs {
+            let batchKeys = Set(run.map { $0.batchID?.uuidString ?? String($0.logBatchTime.timeIntervalSince1970) })
+            guard run.count >= 60, batchKeys.count >= 2,
+                  let statistics = FrameStatisticsEngine.calculate(run, longThresholdMS: session.longFrameThresholdMS ?? 33.33) else {
+                exclusions["不足两个连续批次或 60 帧", default: 0] += run.count
+                continue
+            }
+            segments.append(VerifiedFrameSegment(frames: run, batchCount: batchKeys.count, statistics: statistics))
+            qualifiedIDs.formUnion(run.map(\.id))
+        }
+        let eligible = qualifiedIDs.count
+        let full = segments.count == 1 && eligible == relevant.count ? segments[0].statistics : nil
+        let level: FrameEvidenceLevel = full != nil ? .completeFrames : (segments.isEmpty
+            ? (samples.contains(where: { $0.metric == .fps && $0.validity == .valid && $0.value != nil }) ? .windowFPS : .hardwareOnly)
+            : .trustedSegments)
+        let reason: String? = full != nil ? nil : (segments.isEmpty ? "没有跨两个连续 HUD 批次且达到 60 帧的可信区间" : "存在序号或图层边界，仅提供分段统计")
+        return FrameAnalysisResult(level: level, sourceID: source, process: session.target, layerID: layer,
+                                   totalFrames: relevant.count, eligibleFrames: eligible, exclusions: exclusions, boundaries: boundaries,
+                                   reason: reason, fullStatistics: full, segments: segments)
+    }
+}

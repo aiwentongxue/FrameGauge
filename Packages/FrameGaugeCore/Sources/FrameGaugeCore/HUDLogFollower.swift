@@ -5,7 +5,7 @@ import Foundation
 /// truncated or removed by FrameGauge.
 public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
     public let sourceID = FrameStatisticsEngine.crossOverHUDSourceID
-    public let capabilities: Set<FrameCapability> = [.perFrameInterval, .perFrameGPUTime, .reliableFrameIdentity, .processAssociation]
+    public let capabilities: Set<FrameCapability> = [.perFrameInterval, .perFrameGPUTime, .processAssociation]
     private let lock = NSLock()
     private let pollLock = NSLock()
     private var reader: FileHandle?
@@ -13,6 +13,8 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
     private var fileNumber: UInt64?
     private var offset: UInt64 = 0
     private var partial = Data()
+    private var partialStartOffset: UInt64 = 0
+    private var batchOrdinal: Int64 = 0
     private var timer: DispatchSourceTimer?
     private var target: ProcessIdentity?
     private var onBatch: (@Sendable (HUDFrameBatch) -> Void)?
@@ -23,13 +25,17 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
     deinit { stopReading() }
 
     public static func taggedPID(in line: String) -> Int32? {
+        taggedProcess(in: line)?.pid
+    }
+
+    public static func taggedProcess(in line: String) -> (pid: Int32, thread: String)? {
         guard let marker = line.range(of: "metal-HUD:") else { return nil }
         let prefix = line[..<marker.lowerBound].trimmingCharacters(in: .whitespaces)
         guard prefix.last == "]", let opening = prefix.lastIndex(of: "[") else { return nil }
         let tag = prefix[prefix.index(after: opening)..<prefix.index(before: prefix.endIndex)]
         let parts = tag.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 2, !parts[1].isEmpty, parts[1].allSatisfy(\.isNumber) else { return nil }
-        return Int32(parts[0])
+        guard parts.count == 2, !parts[1].isEmpty, let pid = Int32(parts[0]) else { return nil }
+        return (pid, String(parts[1]))
     }
 
     private static func attributes(_ url: URL) throws -> (number: UInt64, size: UInt64) {
@@ -54,7 +60,8 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
             try handle.seek(toOffset: info.size)
             lock.lock()
             reader = handle; self.logURL = url; fileNumber = info.number; offset = info.size
-            partial = Data(); self.target = target; self.onBatch = onBatch; self.onIssue = onIssue
+            partial = Data(); partialStartOffset = info.size; batchOrdinal = 0
+            self.target = target; self.onBatch = onBatch; self.onIssue = onIssue
             lostTargetReported = false
             let monitor = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "FrameGauge.ExternalHUDLogReader"))
             monitor.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100))
@@ -90,12 +97,12 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
             if oldNumber != info.number {
                 let replacement = try FileHandle(forReadingFrom: url)
                 lock.lock()
-                let old = reader; reader = replacement; fileNumber = info.number; offset = 0; partial = Data()
+                let old = reader; reader = replacement; fileNumber = info.number; offset = 0; partial = Data(); partialStartOffset = 0
                 lock.unlock()
                 try? old?.close()
                 report("External HUD log was replaced; unread bytes may be missing")
             } else if info.size < oldOffset {
-                lock.lock(); let handle = reader; offset = 0; partial = Data(); lock.unlock()
+                lock.lock(); let handle = reader; offset = 0; partial = Data(); partialStartOffset = 0; lock.unlock()
                 try handle?.seek(toOffset: 0)
                 report("External HUD log was truncated; unread bytes may be missing")
             }
@@ -114,21 +121,40 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
     private func receive(_ bytes: Data, expectedPID: Int32) {
         lock.lock()
         partial.append(bytes)
-        var lines: [Data] = []
-        while let end = partial.firstIndex(of: 10) {
-            lines.append(partial.prefix(through: end))
-            partial.removeSubrange(...end)
+        var lines: [(Data, UInt64)] = []
+        let marker = Data("metal-HUD:".utf8)
+        let baseOffset = partialStartOffset
+        var lineStart = partial.startIndex
+        var cursor = lineStart
+        while cursor < partial.endIndex, let end = partial[cursor...].firstIndex(of: 10) {
+            // Wine may emit tens of thousands of non-HUD lines per second.
+            // Check their bytes before allocating a String or retaining a line.
+            let line = partial[lineStart...end]
+            if line.range(of: marker) != nil {
+                lines.append((Data(line), baseOffset + UInt64(lineStart - partial.startIndex)))
+            }
+            cursor = partial.index(after: end)
+            lineStart = cursor
         }
+        partialStartOffset += UInt64(lineStart - partial.startIndex)
+        partial = Data(partial[lineStart...])
         let tooLong = partial.count > 2_000_000
-        if tooLong { partial = Data() }
+        if tooLong { partialStartOffset += UInt64(partial.count); partial = Data() }
         let callback = onBatch, issue = onIssue
+        let number = fileNumber
         lock.unlock()
         if tooLong { issue?("External HUD log line exceeded 2 MB") }
-        for line in lines {
+        for (line, lineOffset) in lines {
             guard let text = String(data: line, encoding: .utf8), text.contains("metal-HUD:") else { continue }
-            guard Self.taggedPID(in: text) == expectedPID else { continue }
-            if let batch = HUDLogParser.parse(text) { callback?(batch) }
-            else { issue?("Malformed Metal HUD frame batch for PID \(expectedPID)") }
+            guard let tagged = Self.taggedProcess(in: text), tagged.pid == expectedPID else { continue }
+            lock.lock(); batchOrdinal += 1; let ordinal = batchOrdinal; lock.unlock()
+            if let batch = HUDLogParser.parse(text) {
+                callback?(HUDFrameBatch(firstSequence: batch.firstSequence, intervalsMS: batch.intervalsMS,
+                                        gpuTimesMS: batch.gpuTimesMS, loggedAt: batch.loggedAt,
+                                        layerID: batch.layerID, id: batch.id, threadTag: tagged.thread,
+                                        fileOffset: lineOffset, fileNumber: number, ordinal: ordinal,
+                                        graphicsMemory: batch.graphicsMemory, processMemory: batch.processMemory))
+            } else { issue?("Malformed Metal HUD frame batch for PID \(expectedPID), file \(number.map(String.init) ?? "unknown") offset \(lineOffset)") }
         }
     }
 

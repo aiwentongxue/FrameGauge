@@ -12,6 +12,9 @@ fixture = pathlib.Path(sys.argv[1]).resolve()
 probe = pathlib.Path(sys.argv[2]).resolve()
 root = pathlib.Path(sys.argv[3]).resolve()
 repeats = int(sys.argv[4]) if len(sys.argv) > 4 else 1
+relay = pathlib.Path(sys.argv[5] if len(sys.argv) > 5 else os.environ.get("FRAMEGAUGE_HUD_RELAY_PATH", "")).resolve()
+if not relay.is_file() or not os.access(relay, os.X_OK):
+    raise SystemExit("Pass the executable FrameGaugeHUDRelay path as argument 5 or FRAMEGAUGE_HUD_RELAY_PATH")
 root.mkdir(parents=True, exist_ok=True)
 
 
@@ -34,15 +37,20 @@ def run(mode, iteration):
     env.pop("MTL_HUD_ENABLED", None)
     env.pop("MTL_HUD_LOG_ENABLED", None)
     env.update(FRAMEGAUGE_FIXTURE_FPS="60", FRAMEGAUGE_FIXTURE_SECONDS="8",
-               FRAMEGAUGE_FIXTURE_LOG=str(presented))
+               FRAMEGAUGE_FIXTURE_LOG=str(presented), FRAMEGAUGE_HUD_RELAY_PATH=str(relay))
     command = [str(fixture / "Contents/MacOS/FrameGaugeFrameFixture")]
     if mode == "hud":
         command = [str(probe), "record-hud", str(fixture), "9"]
     started = time.monotonic()
     with open(folder / "command.log", "wb") as output:
         process = subprocess.Popen(command, cwd=folder, env=env, stdout=output, stderr=output)
-        cpu, rss = [], []
+        cpu, rss, probe_cpu, probe_rss = [], [], [], []
         while process.poll() is None:
+            if mode == "hud":
+                own = reading(process.pid)
+                if own:
+                    probe_cpu.append(own[0])
+                    probe_rss.append(own[1])
             pids = [process.pid] if mode == "baseline" else children(process.pid)
             for pid in pids:
                 name = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True).stdout
@@ -68,8 +76,12 @@ def run(mode, iteration):
     if mode == "hud":
         database = folder / "recording.sqlite"
         result["database_bytes"] = database.stat().st_size if database.exists() else None
+        result["database_bytes_per_second"] = result["database_bytes"] / result["elapsed_s"] if result["database_bytes"] else None
         frame_csv = folder / "frames.csv"
         result["exported_frames"] = sum(1 for _ in frame_csv.open()) - 1 if frame_csv.exists() else None
+        result["framegauge_cpu_percent_mean"] = sum(probe_cpu) / len(probe_cpu) if probe_cpu else None
+        result["framegauge_rss_kib_peak"] = max(probe_rss) if probe_rss else None
+        result["framegauge_cpu_samples"] = len(probe_cpu)
     return result
 
 

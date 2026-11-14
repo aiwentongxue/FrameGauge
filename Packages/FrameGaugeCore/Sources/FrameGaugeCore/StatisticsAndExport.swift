@@ -35,15 +35,18 @@ public enum SessionExporter {
                                 String(s.estimated), s.validity.rawValue, s.reason ?? ""]
         return fields.map(escape).joined(separator: ",") + "\n"
     }
-    public static let frameCSVHeader = "session_id,frame_id,source,process_pid,process_start_us,layer,epoch,sequence,present_interval_ms,gpu_time_ms,log_batch_time,frame_wall_time,time_precision,frame_kind,validity,reason\n"
-    public static func frameCSVRow(_ frame: FrameSample) -> String {
+    public static let frameCSVHeader = "session_id,frame_id,source,process_pid,process_start_us,layer,epoch,sequence,present_interval_ms,gpu_time_ms,log_batch_time,frame_wall_time,time_precision,frame_kind,validity,reason,batch_id,log_file_number,log_file_offset,statistics_eligible,segment_id\n"
+    public static func frameCSVRow(_ frame: FrameSample, segmentID: UUID? = nil) -> String {
         let iso = ISO8601DateFormatter()
         let fields = [frame.sessionID.uuidString, frame.id.uuidString, frame.sourceID,
                       String(frame.process.pid), String(frame.process.startMicroseconds),
                       frame.layerID ?? "", String(frame.epoch), String(frame.sequence),
                       frame.presentIntervalMS.map { String($0) } ?? "", frame.gpuTimeMS.map { String($0) } ?? "",
                       iso.string(from: frame.logBatchTime), frame.frameWallTime.map(iso.string) ?? "", frame.precision.rawValue,
-                      frame.kind.rawValue, frame.validity.rawValue, frame.reason ?? ""]
+                      frame.kind.rawValue, frame.validity.rawValue, frame.reason ?? "",
+                      frame.batchID?.uuidString ?? "", frame.logFileNumber.map(String.init) ?? "",
+                      frame.logFileOffset.map(String.init) ?? "",
+                      segmentID == nil ? "false" : "true", segmentID?.uuidString ?? ""]
         return fields.map(escape).joined(separator: ",") + "\n"
     }
     public static func csv(_ snapshot: SessionSnapshot) -> String {

@@ -10,14 +10,26 @@ public protocol FrameDataProvider: Sendable {
 }
 
 public struct HUDFrameBatch: Sendable {
+    public let id: UUID
     public let firstSequence: Int64
     public let intervalsMS: [Double]
     public let gpuTimesMS: [Double]
     public let loggedAt: Date
     public let layerID: String?
-    public init(firstSequence: Int64, intervalsMS: [Double], gpuTimesMS: [Double], loggedAt: Date = Date(), layerID: String? = nil) {
+    public let threadTag: String?
+    public let fileOffset: UInt64?
+    public let fileNumber: UInt64?
+    public let ordinal: Int64?
+    public let graphicsMemory: Double?
+    public let processMemory: Double?
+    public init(firstSequence: Int64, intervalsMS: [Double], gpuTimesMS: [Double], loggedAt: Date = Date(), layerID: String? = nil,
+                id: UUID = UUID(), threadTag: String? = nil, fileOffset: UInt64? = nil, fileNumber: UInt64? = nil,
+                ordinal: Int64? = nil, graphicsMemory: Double? = nil, processMemory: Double? = nil) {
+        self.id = id
         self.firstSequence = firstSequence; self.intervalsMS = intervalsMS; self.gpuTimesMS = gpuTimesMS
         self.loggedAt = loggedAt; self.layerID = layerID
+        self.threadTag = threadTag; self.fileOffset = fileOffset; self.fileNumber = fileNumber
+        self.ordinal = ordinal; self.graphicsMemory = graphicsMemory; self.processMemory = processMemory
     }
 }
 
@@ -39,7 +51,8 @@ public enum HUDLogParser {
                   interval.isFinite, gpuTime.isFinite else { return nil }
             intervals.append(interval); gpu.append(gpuTime)
         }
-        return HUDFrameBatch(firstSequence: first, intervalsMS: intervals, gpuTimesMS: gpu, loggedAt: loggedAt)
+        return HUDFrameBatch(firstSequence: first, intervalsMS: intervals, gpuTimesMS: gpu, loggedAt: loggedAt,
+                             graphicsMemory: headerOne, processMemory: headerTwo)
     }
 }
 
@@ -59,14 +72,23 @@ public struct FrameSample: Codable, Sendable, Identifiable {
     public let kind: FrameKind
     public let validity: SampleValidity
     public let reason: String?
+    public let batchID: UUID?
+    public let batchOrdinal: Int64?
+    public let logFileNumber: UInt64?
+    public let logFileOffset: UInt64?
     public var seriesID: String { "\(sourceID)|\(process.id)|\(layerID ?? "unknown")|\(epoch)" }
     public init(sessionID: UUID, sourceID: String, process: ProcessIdentity, layerID: String?, epoch: Int, sequence: Int64,
                 presentIntervalMS: Double?, gpuTimeMS: Double?, logBatchTime: Date, precision: FrameTimePrecision = .logBatchOnly,
-                frameWallTime: Date? = nil, kind: FrameKind = .presented, validity: SampleValidity = .valid, reason: String? = nil) {
+                frameWallTime: Date? = nil, kind: FrameKind = .presented, validity: SampleValidity = .valid, reason: String? = nil,
+                batchID: UUID? = nil, batchOrdinal: Int64? = nil,
+                logFileNumber: UInt64? = nil, logFileOffset: UInt64? = nil) {
         self.id = UUID(); self.sessionID = sessionID; self.sourceID = sourceID; self.process = process; self.layerID = layerID
         self.epoch = epoch; self.sequence = sequence; self.presentIntervalMS = presentIntervalMS; self.gpuTimeMS = gpuTimeMS
         self.logBatchTime = logBatchTime; self.frameWallTime = frameWallTime
         self.precision = precision; self.kind = kind; self.validity = validity; self.reason = reason
+        self.batchID = batchID
+        self.batchOrdinal = batchOrdinal
+        self.logFileNumber = logFileNumber; self.logFileOffset = logFileOffset
     }
 }
 
@@ -107,7 +129,9 @@ public struct FrameSequenceValidator: Sendable {
             result.append(FrameSample(sessionID: sessionID, sourceID: sourceID, process: process,
                                       layerID: batch.layerID, epoch: epoch, sequence: sequence,
                                       presentIntervalMS: interval, gpuTimeMS: gpu,
-                                      logBatchTime: batch.loggedAt, validity: valid ? .valid : .invalid, reason: reason))
+                                      logBatchTime: batch.loggedAt, validity: valid ? .valid : .invalid, reason: reason,
+                                      batchID: batch.id, batchOrdinal: batch.ordinal,
+                                      logFileNumber: batch.fileNumber, logFileOffset: batch.fileOffset))
             seen.insert(sequence)
             if highest == nil || sequence > highest! { highest = sequence }
         }
@@ -156,32 +180,8 @@ public enum FrameStatisticsEngine {
     /// independently verified for this exact process before its frames can be
     /// treated as game frames. Raw frames remain available for export.
     public static func verifiedResult(session: SessionRecord, frames: [FrameSample]) -> (statistics: FrameStatistics?, reason: String?) {
-        if let reason = session.frameStatisticsUnavailableReason, !reason.isEmpty {
-            return (nil, reason)
-        }
-        guard let layer = session.verifiedFrameLayer?.trimmingCharacters(in: .whitespacesAndNewlines), !layer.isEmpty else {
-            return (nil, "图层未验证，无法生成可靠的逐帧统计")
-        }
-        let sessionHUD = frames.filter {
-            $0.sessionID == session.id && (hudSourceID == $0.sourceID || crossOverHUDSourceID == $0.sourceID) &&
-                $0.process.id == session.target.id
-        }
-        if Set(sessionHUD.map(\.sourceID)).count > 1 {
-            return (nil, "会话含有多种逐帧来源，无法合并统计")
-        }
-        let resets = sessionHUD.filter { $0.reason == "Frame sequence reset; new epoch" }
-            .map(\.logBatchTime).sorted()
-        if zip(resets, resets.dropFirst()).contains(where: { pair in pair.1.timeIntervalSince(pair.0) <= 5 }) {
-            return (nil, "HUD 帧号在相邻批次反复重置，无法确认唯一帧身份")
-        }
-        if sessionHUD.contains(where: { $0.layerID != nil && $0.layerID != layer }) {
-            return (nil, "会话含有其他 Metal 图层，无法确认单一游戏图层")
-        }
-        let matching = sessionHUD.filter { $0.layerID == layer }
-        guard let result = calculate(matching, longThresholdMS: session.longFrameThresholdMS ?? 33.33), result.validCount > 0 else {
-            return (nil, "没有与已验证进程和图层匹配的有效 HUD 帧")
-        }
-        return (result, nil)
+        let analysis = FrameAnalyzer.analyze(session: session, frames: frames)
+        return (analysis.fullStatistics, analysis.reason)
     }
 
     public static func calculateAll(_ frames: [FrameSample], longThresholdMS: Double = 33.33) -> [FrameStatistics] {

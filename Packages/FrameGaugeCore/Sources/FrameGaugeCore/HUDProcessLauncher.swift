@@ -4,7 +4,7 @@ import Foundation
 /// relay drains the target's stderr until the last writer exits.
 public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
     public let sourceID = "Metal Performance HUD stderr"
-    public let capabilities: Set<FrameCapability> = [.perFrameInterval, .perFrameGPUTime, .reliableFrameIdentity, .processAssociation]
+    public let capabilities: Set<FrameCapability> = [.perFrameInterval, .perFrameGPUTime, .processAssociation]
     private let lock = NSLock()
     private let pollLock = NSLock()
     private var task: Process?
