@@ -10,3 +10,4 @@ xcuserdata/
 Samples/private/
 *.sqlite-shm
 *.sqlite-wal
+Samples/
