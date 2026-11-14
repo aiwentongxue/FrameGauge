@@ -25,32 +25,61 @@ public enum StatisticsEngine {
 
 public enum SessionExporter {
     private static func escape(_ text: String) -> String { "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
-    public static let metricCSVHeader = "session_id,sample_id,metric,value,unit,wall_time,monotonic_ns,window_seconds,source,scope,boundary,estimated,validity,reason\n"
-    public static func metricCSVRow(_ s: MetricSample) -> String {
+    public static let metricCSVHeader = "session_id,sample_id,metric,value,unit,wall_time,monotonic_ns,window_seconds,source,scope,boundary,estimated,validity,reason,session_game_key,session_game_name\n"
+    public static func metricCSVRow(_ s: MetricSample, game: GameIdentity? = nil) -> String {
         let iso = ISO8601DateFormatter()
         let fields: [String] = [s.sessionID.uuidString, s.id.uuidString, s.metric.rawValue,
                                 s.value.map { String($0) } ?? "", s.unit,
                                 iso.string(from: s.wallTime), String(describing: s.monotonicNanoseconds),
                                 String(s.windowSeconds), s.source, s.scope, s.boundary ?? "",
-                                String(s.estimated), s.validity.rawValue, s.reason ?? ""]
+                                String(s.estimated), s.validity.rawValue, s.reason ?? "",
+                                game?.key ?? "", game?.displayName ?? ""]
         return fields.map(escape).joined(separator: ",") + "\n"
     }
-    public static let frameCSVHeader = "session_id,frame_id,source,process_pid,process_start_us,layer,epoch,sequence,present_interval_ms,gpu_time_ms,log_batch_time,frame_wall_time,time_precision,frame_kind,validity,reason,batch_id,log_file_number,log_file_offset,statistics_eligible,segment_id\n"
-    public static func frameCSVRow(_ frame: FrameSample, segmentID: UUID? = nil) -> String {
+    public static let frameCSVHeader = "session_id,frame_id,source,process_pid,process_start_us,layer,epoch,sequence,present_interval_ms,gpu_time_ms,log_batch_time,frame_wall_time,time_precision,frame_kind,validity,reason,batch_id,log_file_number,log_file_offset,statistics_eligible,segment_id,session_game_key,session_game_name,log_path,batch_generation,offset_source\n"
+    /// Frame-level file position wins. When a v0.3.2 batch carries the position
+    /// but the frame does not, the batch is the authority and the row says so;
+    /// nothing is fabricated.
+    public static func frameCSVRow(_ frame: FrameSample, segmentID: UUID? = nil, game: GameIdentity? = nil,
+                                   batch: HUDBatchEvidence? = nil) -> String {
         let iso = ISO8601DateFormatter()
-        let fields = [frame.sessionID.uuidString, frame.id.uuidString, frame.sourceID,
-                      String(frame.process.pid), String(frame.process.startMicroseconds),
-                      frame.layerID ?? "", String(frame.epoch), String(frame.sequence),
-                      frame.presentIntervalMS.map { String($0) } ?? "", frame.gpuTimeMS.map { String($0) } ?? "",
-                      iso.string(from: frame.logBatchTime), frame.frameWallTime.map(iso.string) ?? "", frame.precision.rawValue,
-                      frame.kind.rawValue, frame.validity.rawValue, frame.reason ?? "",
-                      frame.batchID?.uuidString ?? "", frame.logFileNumber.map(String.init) ?? "",
-                      frame.logFileOffset.map(String.init) ?? "",
-                      segmentID == nil ? "false" : "true", segmentID?.uuidString ?? ""]
+        let resolvedNumber = frame.logFileNumber ?? batch?.fileNumber
+        let resolvedOffset = frame.logFileOffset ?? batch?.fileOffset
+        let offsetSource: String
+        if frame.logFileNumber != nil && frame.logFileOffset != nil { offsetSource = "frame" }
+        else if batch?.hasFileLocation == true { offsetSource = "batch" }
+        else { offsetSource = "none" }
+        var fields: [String] = []
+        fields.append(frame.sessionID.uuidString)
+        fields.append(frame.id.uuidString)
+        fields.append(frame.sourceID)
+        fields.append(String(frame.process.pid))
+        fields.append(String(frame.process.startMicroseconds))
+        fields.append(frame.layerID ?? "")
+        fields.append(String(frame.epoch))
+        fields.append(String(frame.sequence))
+        fields.append(frame.presentIntervalMS.map { String($0) } ?? "")
+        fields.append(frame.gpuTimeMS.map { String($0) } ?? "")
+        fields.append(iso.string(from: frame.logBatchTime))
+        fields.append(frame.frameWallTime.map { iso.string(from: $0) } ?? "")
+        fields.append(frame.precision.rawValue)
+        fields.append(frame.kind.rawValue)
+        fields.append(frame.validity.rawValue)
+        fields.append(frame.reason ?? "")
+        fields.append(frame.batchID?.uuidString ?? "")
+        fields.append(resolvedNumber.map(String.init) ?? "")
+        fields.append(resolvedOffset.map(String.init) ?? "")
+        fields.append(segmentID == nil ? "false" : "true")
+        fields.append(segmentID?.uuidString ?? "")
+        fields.append(game?.key ?? "")
+        fields.append(game?.displayName ?? "")
+        fields.append(batch?.logPath ?? "")
+        fields.append(batch?.generation.map(String.init) ?? "")
+        fields.append(offsetSource)
         return fields.map(escape).joined(separator: ",") + "\n"
     }
     public static func csv(_ snapshot: SessionSnapshot) -> String {
-        metricCSVHeader + snapshot.samples.map(metricCSVRow).joined()
+        metricCSVHeader + snapshot.samples.map { metricCSVRow($0, game: snapshot.session.gameIdentity) }.joined()
     }
     public static func json(_ snapshot: SessionSnapshot) throws -> Data {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

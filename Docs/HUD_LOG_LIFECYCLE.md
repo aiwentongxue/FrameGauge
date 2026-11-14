@@ -17,3 +17,12 @@ CrossOver 的“创建日志文件”由 CrossOver 自己管理。FrameGauge 的
 之后连续运行三轮短测试，最后一轮以 `SIGKILL` 结束写入者。每轮停止后文件大小和分配块均为 0，写入者在停止录制后仍能写入，Relay 在写入者退出后返回 0。另测 FrameGauge 父进程退出：目标写入者继续存活，Relay 移除活动标记和日志，实际分配块为 0。三轮及父进程测试输出保存在 `outputs/Phase3_1-2026-11-14/hud-relay-cycles.log`。
 
 可控 Metal 测试程序用新 Relay 取得 534 条 HUD 帧，其中 526 对与 `MTLDrawable.presentedTime` 匹配；匹配对的绝对误差中位数为 0.00325 ms。测试数据在 `Samples/Phase3_1Fixture/`。这验证了 Relay 在正常采样速度下没有破坏逐帧内容；极端高于 Relay 排空能力的写入速率仍可能使系统管道反压。
+
+## v0.3.3 · 代际、统计与队列
+
+- `HUDLogFollower` 维护 `generation`，轮转或截断时 +1；批次与来源记录同一代际，分析不跨代际合并。
+- 读取统计：`bytesRead`、`batchesEmitted`、`batchesWithFileLocation`、`malformedLines`、`offsetDriftBytes`、`rotations`、`truncations`、`backlogBytes`。真实三分钟运行：301,226,468 字节、181 批次、0 畸形、0 漂移、0 轮转、0 截断、0 积压。
+- 半行保留到下次轮询，不提前解析；单次读满 1 MiB 时记录未读积压。
+- 帧入队改为 `FrameIngestQueue`：`post` 同步入队，单消费者 FIFO；停止时先 `close()` 再 `drain()`，之后的批次计入 `droppedAfterClose`。
+- 受控启动在 `recording` 建立前用 `HUDBatchGate` 缓存批次，attach 后按序同步放行。
+- 录制结束后继续只读监测文件大小、增长与卷余量，但写入 `log_monitor` 诊断表，不再写会话。

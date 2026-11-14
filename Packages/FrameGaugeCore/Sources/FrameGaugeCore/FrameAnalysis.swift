@@ -27,12 +27,37 @@ public struct HUDBatchEvidence: Codable, Sendable, Identifiable {
     public let firstSequence: Int64
     public let frameCount: Int
     public let receivedAt: Date
+    /// Added in v0.3.3; optional so v0.3.2 batches still decode.
+    public let logPath: String?
+    public let generation: Int?
+    public let byteLength: Int?
 
     public init(batch: HUDFrameBatch, sessionID: UUID, sourceID: String, process: ProcessIdentity) {
-        version = 1; id = batch.id; self.sessionID = sessionID; self.sourceID = sourceID
+        version = 2; id = batch.id; self.sessionID = sessionID; self.sourceID = sourceID
         self.process = process; layerID = batch.layerID; threadTag = batch.threadTag
         fileNumber = batch.fileNumber; fileOffset = batch.fileOffset; ordinal = batch.ordinal
         firstSequence = batch.firstSequence; frameCount = batch.intervalsMS.count; receivedAt = batch.loggedAt
+        logPath = batch.logPath; generation = batch.generation
+        byteLength = batch.provenance.byteLength == 0 ? nil : batch.provenance.byteLength
+    }
+    public var hasFileLocation: Bool { fileNumber != nil && fileOffset != nil }
+}
+
+/// One physical log file generation observed during a session. A rotation
+/// creates a new row instead of overwriting the previous inode.
+public struct HUDLogSource: Codable, Sendable, Identifiable {
+    public let id: UUID
+    public let sessionID: UUID
+    public let path: String?
+    public let fileNumber: UInt64?
+    public let generation: Int?
+    public let firstOffset: UInt64?
+    public let firstOrdinal: Int64?
+    public let observedAt: Date
+    public init(sessionID: UUID, path: String?, fileNumber: UInt64?, generation: Int?, firstOffset: UInt64?,
+                firstOrdinal: Int64?, observedAt: Date = Date()) {
+        id = UUID(); self.sessionID = sessionID; self.path = path; self.fileNumber = fileNumber
+        self.generation = generation; self.firstOffset = firstOffset; self.firstOrdinal = firstOrdinal; self.observedAt = observedAt
     }
 }
 

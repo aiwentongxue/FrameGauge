@@ -207,11 +207,12 @@ public struct SessionRecord: Codable, Sendable, Identifiable {
     public var verifiedFrameLayer: String?
     public var frameStatisticsUnavailableReason: String?
     public var longFrameThresholdMS: Double?
-    public init(id: UUID = UUID(), target: ProcessIdentity, configuration: RecordingConfiguration, system: String = HardwareProfile.system, chip: String = HardwareProfile.chip, memoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory, display: String = HardwareProfile.display) {
+    public var gameIdentity: GameIdentity?
+    public init(id: UUID = UUID(), target: ProcessIdentity, configuration: RecordingConfiguration, system: String = HardwareProfile.system, chip: String = HardwareProfile.chip, memoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory, display: String = HardwareProfile.display, gameIdentity: GameIdentity? = nil) {
         self.id = id; self.target = target; self.startedAt = Date(); self.endedAt = nil; self.state = .preparing
         self.system = system; self.chip = chip; self.memoryBytes = memoryBytes; self.display = display; self.configuration = configuration
         self.stopReason = nil; self.verifiedFrameLayer = nil; self.frameStatisticsUnavailableReason = nil
-        self.longFrameThresholdMS = nil
+        self.longFrameThresholdMS = nil; self.gameIdentity = gameIdentity
     }
 }
 

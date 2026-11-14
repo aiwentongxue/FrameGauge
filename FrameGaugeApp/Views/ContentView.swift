@@ -63,6 +63,7 @@ private struct DashboardView: View {
                             Text("\(process.name) · PID \(process.pid)").tag(Optional(process))
                         }
                     }.disabled(model.status.state == .recording)
+                    .onChange(of: model.selected) { _, newValue in model.selectProcess(newValue) }
                     Button("刷新") { model.refreshProcesses() }
                     TextField("手动 PID", text: $model.manualPID).frame(width: 95)
                     Button("选择 PID") { model.chooseManualPID() }.disabled(model.status.state == .recording)
@@ -74,6 +75,27 @@ private struct DashboardView: View {
             if let target = model.selected {
                 Text("\(target.environment) · \(target.bundleID ?? "未识别 Bundle ID") · 版本 \(target.version ?? "未识别")")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            GroupBox("游戏身份 · 与运行进程分开") {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let identity = model.gameIdentity {
+                        Text(identity.summary).font(.callout)
+                        Text("稳定标识：\(identity.key) · 来源：\(identity.source.title)")
+                            .font(.caption2).foregroundStyle(.secondary)
+                        if let bottle = identity.bottlePath { Text("Bottle：\(bottle)").font(.caption2).foregroundStyle(.secondary) }
+                        HStack {
+                            TextField("游戏名称", text: $model.identityNameDraft).frame(width: 200)
+                            Button("确认名称") { model.confirmIdentityName() }
+                                .disabled(model.identityNameDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                        }
+                    } else {
+                        Text("选择进程后自动读取启动参数；无法唯一确定时可在此命名。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let message = model.identityMessage { Text(message).font(.caption2).foregroundStyle(.secondary) }
+                    if model.status.lateWriteAttempts > 0 {
+                        Text("已拒绝 \(model.status.lateWriteAttempts) 次晚到写入").font(.caption2).foregroundStyle(.orange)
+                    }
+                }.padding(6)
             }
             HStack(spacing: 12) {
                 Button {
@@ -297,7 +319,7 @@ private struct HistoryView: View {
                         Task { await model.openSession(session) }
                     } label: {
                         VStack(alignment: .leading) {
-                            Text(session.target.name).font(.headline)
+                            Text(session.gameIdentity?.displayName ?? session.target.name).font(.headline)
                             Text("\(session.startedAt.formatted()) · \(session.state.rawValue)").font(.caption).foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain).tag(session.id)
@@ -311,13 +333,17 @@ private struct HistoryView: View {
             Divider()
             if let snapshot = model.historySnapshot {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(snapshot.session.target.name).font(.title2.bold())
+                    Text(snapshot.session.gameIdentity?.displayName ?? snapshot.session.target.name).font(.title2.bold())
                     Text("系统：\(snapshot.session.system) · \(snapshot.session.chip) · \(ByteCountFormatter.string(fromByteCount: Int64(snapshot.session.memoryBytes), countStyle: .memory))")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("显示器桌面：\(snapshot.session.display) · 环境：\(snapshot.session.target.environment) · 游戏版本：\(snapshot.session.target.version ?? "未识别")")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("测试条件：\(snapshot.session.configuration.notes)").font(.caption)
                     Text("时长：\(Int((snapshot.session.endedAt ?? Date()).timeIntervalSince(snapshot.session.startedAt))) 秒 · 样本：\(snapshot.samples.count) · 标记：\(snapshot.markers.count) · 采集错误：\(snapshot.issues.count)")
+                    if let identity = snapshot.session.gameIdentity {
+                        Text("游戏身份：\(identity.displayName) · \(identity.windowsExecutable ?? identity.nativeBundleID ?? "—") · \(identity.bottleName.map { "Bottle \($0)" } ?? "—") · \(identity.graphicsBackend ?? "后端未识别") · \(identity.confidence.title)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Text("逐帧记录：\(snapshot.frames.count) · Metal HUD 日志批次精度 · 来源与窗口 FPS 分开")
                         .font(.caption).foregroundStyle(.secondary)
                     let analysis = snapshot.frameAnalysis
@@ -344,7 +370,11 @@ private struct HistoryView: View {
                     }
                     if let reason = snapshot.session.stopReason { Text("结束原因：\(reason)").font(.caption) }
                     ForEach(snapshot.issues) { issue in Text("\(issue.source)：\(issue.message)").font(.caption).foregroundStyle(.orange) }
+                    if let audit = model.auditSummary {
+                        Text("元数据审计：\(audit)").font(.caption2).foregroundStyle(.secondary)
+                    }
                     HStack {
+                        Button("元数据审计") { Task { await model.auditSelectedSession() } }
                         Button("导出指标 CSV") { model.export("csv") }
                         Button("导出逐帧 CSV") { model.export("frames.csv") }
                         Button("导出 JSON") { model.export("json") }

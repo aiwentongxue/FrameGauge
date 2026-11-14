@@ -4,14 +4,27 @@ import SQLite3
 public enum StoreError: Error, LocalizedError, Sendable {
     case database(String)
     case sessionMissing
+    case sessionFinalized
+    case sessionUnknown
     public var errorDescription: String? {
-        switch self { case .database(let message): message; case .sessionMissing: "Session not found" }
+        switch self {
+        case .database(let message): message
+        case .sessionMissing: "Session not found"
+        case .sessionFinalized: "Session is already finalized; late writes are rejected"
+        case .sessionUnknown: "Session has no open recording state"
+        }
     }
 }
 
 public actor TelemetryStore {
     public let url: URL
     nonisolated(unsafe) private var db: OpaquePointer?
+    /// Sessions whose recording state is still open. Terminal sessions reject
+    /// late sample, frame and batch writes at the storage boundary.
+    private var openSessions: Set<UUID> = []
+    /// Sessions already sealed in this database. A terminal record must never
+    /// be reopened by a stray `saveSession` carrying an older live state.
+    private var closedSessions: Set<UUID> = []
     public init(url: URL) throws {
         self.url = url
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -31,7 +44,25 @@ public actor TelemetryStore {
             CREATE TABLE IF NOT EXISTS hud_batches (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), ordinal INTEGER, timestamp REAL NOT NULL, payload BLOB NOT NULL);
             CREATE INDEX IF NOT EXISTS hud_batches_session_order ON hud_batches(session_id, ordinal, timestamp);
             CREATE TABLE IF NOT EXISTS frame_analysis (session_id TEXT PRIMARY KEY REFERENCES sessions(id), version INTEGER NOT NULL, payload BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS hud_log_sources (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), file_number INTEGER, generation INTEGER, timestamp REAL NOT NULL, payload BLOB NOT NULL);
+            CREATE INDEX IF NOT EXISTS hud_log_sources_session ON hud_log_sources(session_id, timestamp);
+            CREATE TABLE IF NOT EXISTS log_monitor (id TEXT PRIMARY KEY, monitor_run TEXT NOT NULL, session_id TEXT, timestamp REAL NOT NULL, payload BLOB NOT NULL);
+            CREATE INDEX IF NOT EXISTS log_monitor_run_time ON log_monitor(monitor_run, timestamp);
             """)
+        var statement: OpaquePointer?
+        if sqlite3_prepare_v2(db, "SELECT id,state FROM sessions", -1, &statement, nil) == SQLITE_OK {
+            defer { sqlite3_finalize(statement) }
+            while sqlite3_step(statement) == SQLITE_ROW {
+                guard let identifier = sqlite3_column_text(statement, 0),
+                      let storedState = sqlite3_column_text(statement, 1),
+                      let id = UUID(uuidString: String(cString: identifier)) else { continue }
+                switch String(cString: storedState) {
+                case RecordingState.completed.rawValue, RecordingState.failed.rawValue, RecordingState.idle.rawValue:
+                    closedSessions.insert(id)
+                default: break
+                }
+            }
+        }
     }
     deinit { if let db { sqlite3_close(db) } }
     public static func defaultURL() -> URL {
@@ -73,6 +104,9 @@ public actor TelemetryStore {
         return Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, column)))
     }
     public func saveSession(_ session: SessionRecord) throws {
+        if [.preparing, .recording, .stopping].contains(session.state), closedSessions.contains(session.id) {
+            throw StoreError.sessionFinalized
+        }
         let statement = try prepare("INSERT OR REPLACE INTO sessions(id,started,state,payload) VALUES(?,?,?,?)")
         defer { sqlite3_finalize(statement) }
         bind(session.id.uuidString, at: 1, to: statement)
@@ -80,9 +114,47 @@ public actor TelemetryStore {
         bind(session.state.rawValue, at: 3, to: statement)
         try bind(encode(session), at: 4, to: statement)
         guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
+        switch session.state {
+        case .preparing, .recording, .stopping:
+            openSessions.insert(session.id); closedSessions.remove(session.id)
+        case .completed, .failed, .idle:
+            openSessions.remove(session.id); closedSessions.insert(session.id)
+        }
+    }
+    private func requireOpen(_ sessionID: UUID) throws {
+        guard openSessions.contains(sessionID) else { throw StoreError.sessionFinalized }
+    }
+    /// Writes the final session row and its analysis in one transaction, then
+    /// closes the session to further ordinary writes.
+    public func finalizeSession(_ session: SessionRecord, analysis: FrameAnalysisResult?) throws {
+        // Only a session still open for writing may be sealed. If another
+        // writer already closed it, refuse instead of overwriting its record.
+        try requireOpen(session.id)
+        try execute("BEGIN IMMEDIATE")
+        do {
+            if let analysis {
+                let statement = try prepare("INSERT OR REPLACE INTO frame_analysis(session_id,version,payload) VALUES(?,?,?)")
+                defer { sqlite3_finalize(statement) }
+                bind(session.id.uuidString, at: 1, to: statement)
+                sqlite3_bind_int(statement, 2, Int32(analysis.version))
+                try bind(encode(analysis), at: 3, to: statement)
+                guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
+            }
+            let statement = try prepare("INSERT OR REPLACE INTO sessions(id,started,state,payload) VALUES(?,?,?,?)")
+            defer { sqlite3_finalize(statement) }
+            bind(session.id.uuidString, at: 1, to: statement)
+            sqlite3_bind_double(statement, 2, session.startedAt.timeIntervalSince1970)
+            bind(session.state.rawValue, at: 3, to: statement)
+            try bind(encode(session), at: 4, to: statement)
+            guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+        openSessions.remove(session.id)
+        closedSessions.insert(session.id)
     }
     public func append(_ samples: [MetricSample]) throws {
         guard !samples.isEmpty else { return }
+        for sessionID in Set(samples.map(\.sessionID)) { try requireOpen(sessionID) }
         try execute("BEGIN IMMEDIATE")
         do {
             let statement = try prepare("INSERT INTO samples(id,session_id,timestamp,metric,payload) VALUES(?,?,?,?,?)")
@@ -101,6 +173,7 @@ public actor TelemetryStore {
     }
     public func appendFrames(_ frames: [FrameSample]) throws {
         guard !frames.isEmpty else { return }
+        for sessionID in Set(frames.map(\.sessionID)) { try requireOpen(sessionID) }
         try execute("BEGIN IMMEDIATE")
         do {
             let statement = try prepare("INSERT INTO frames(id,session_id,source,sequence,timestamp,payload) VALUES(?,?,?,?,?,?)")
@@ -120,6 +193,7 @@ public actor TelemetryStore {
     }
     public func appendHUDBatches(_ batches: [HUDBatchEvidence]) throws {
         guard !batches.isEmpty else { return }
+        for sessionID in Set(batches.map(\.sessionID)) { try requireOpen(sessionID) }
         try execute("BEGIN IMMEDIATE")
         do {
             let statement = try prepare("INSERT INTO hud_batches(id,session_id,ordinal,timestamp,payload) VALUES(?,?,?,?,?)")
@@ -158,6 +232,7 @@ public actor TelemetryStore {
         return try snapshot(id: id).frameAnalysis
     }
     public func saveScene(_ scene: SceneSegment) throws {
+        try requireOpen(scene.sessionID)
         let statement = try prepare("INSERT OR REPLACE INTO scenes(id,session_id,timestamp,payload) VALUES(?,?,?,?)")
         defer { sqlite3_finalize(statement) }
         bind(scene.id.uuidString, at: 1, to: statement)
@@ -219,6 +294,9 @@ public actor TelemetryStore {
     }
     public func exportFramesCSV(id: UUID, to url: URL) async throws {
         let analysis = try frameAnalysis(id: id)
+        let session = try sessions().first(where: { $0.id == id })
+        let evidence = try snapshot(id: id).hudBatches
+        let batchMap = Dictionary(uniqueKeysWithValues: evidence.map { ($0.id, $0) })
         var ranges: [(Int64, Int64, UUID)] = []
         for segment in analysis.segments {
             if let first = try frameRowID(id: segment.firstFrameID, sessionID: id),
@@ -236,7 +314,9 @@ public actor TelemetryStore {
             if rows.isEmpty { break }
             let lines = rows.map { entry in
                 let (row, frame) = entry
-                return SessionExporter.frameCSVRow(frame, segmentID: ranges.first(where: { row >= $0.0 && row <= $0.1 })?.2)
+                let batch = frame.batchID.flatMap { batchMap[$0] }
+                return SessionExporter.frameCSVRow(frame, segmentID: ranges.first(where: { row >= $0.0 && row <= $0.1 })?.2,
+                                                   game: session?.gameIdentity, batch: batch)
             }
             try output.write(contentsOf: Data(lines.joined().utf8))
             offset += rows.count
@@ -248,11 +328,12 @@ public actor TelemetryStore {
         let output = try FileHandle(forWritingTo: url)
         defer { try? output.close() }
         try output.write(contentsOf: Data(SessionExporter.metricCSVHeader.utf8))
+        let game = try sessions().first(where: { $0.id == id })?.gameIdentity
         var offset = 0
         while true {
             let samples = try page(MetricSample.self, table: "samples", id: id, offset: offset)
             if samples.isEmpty { break }
-            try output.write(contentsOf: Data(samples.map(SessionExporter.metricCSVRow).joined().utf8))
+            try output.write(contentsOf: Data(samples.map { SessionExporter.metricCSVRow($0, game: game) }.joined().utf8))
             offset += samples.count
             await Task.yield()
         }
@@ -292,6 +373,7 @@ public actor TelemetryStore {
         try write("}\n")
     }
     public func addMarker(_ marker: EventMarker) throws {
+        try requireOpen(marker.sessionID)
         let statement = try prepare("INSERT INTO markers(id,session_id,timestamp,payload) VALUES(?,?,?,?)")
         defer { sqlite3_finalize(statement) }
         bind(marker.id.uuidString, at: 1, to: statement)
@@ -308,6 +390,79 @@ public actor TelemetryStore {
         sqlite3_bind_double(statement, 3, issue.wallTime.timeIntervalSince1970)
         try bind(encode(issue), at: 4, to: statement)
         guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
+    }
+    public func appendHUDLogSources(_ sources: [HUDLogSource]) throws {
+        guard !sources.isEmpty else { return }
+        for sessionID in Set(sources.map(\.sessionID)) { try requireOpen(sessionID) }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            let statement = try prepare("INSERT INTO hud_log_sources(id,session_id,file_number,generation,timestamp,payload) VALUES(?,?,?,?,?,?)")
+            defer { sqlite3_finalize(statement) }
+            for source in sources {
+                sqlite3_reset(statement); sqlite3_clear_bindings(statement)
+                bind(source.id.uuidString, at: 1, to: statement)
+                bind(source.sessionID.uuidString, at: 2, to: statement)
+                if let number = source.fileNumber { sqlite3_bind_int64(statement, 3, Int64(number)) }
+                else { sqlite3_bind_null(statement, 3) }
+                if let generation = source.generation { sqlite3_bind_int64(statement, 4, Int64(generation)) }
+                else { sqlite3_bind_null(statement, 4) }
+                sqlite3_bind_double(statement, 5, source.observedAt.timeIntervalSince1970)
+                try bind(encode(source), at: 6, to: statement)
+                guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
+            }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+    public func hudLogSources(id: UUID) throws -> [HUDLogSource] {
+        let statement = try prepare("SELECT payload FROM hud_log_sources WHERE session_id=? ORDER BY timestamp,id")
+        defer { sqlite3_finalize(statement) }
+        bind(id.uuidString, at: 1, to: statement)
+        var result: [HUDLogSource] = []
+        while sqlite3_step(statement) == SQLITE_ROW { result.append(try decode(HUDLogSource.self, from: payload(statement, column: 0))) }
+        return result
+    }
+    /// Diagnostic log health after a session is sealed. Deliberately separate
+    /// from `samples` so a finished session cannot grow.
+    public func appendLogMonitor(_ records: [LogMonitorRecord]) throws {
+        guard !records.isEmpty else { return }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            let statement = try prepare("INSERT INTO log_monitor(id,monitor_run,session_id,timestamp,payload) VALUES(?,?,?,?,?)")
+            defer { sqlite3_finalize(statement) }
+            for record in records {
+                sqlite3_reset(statement); sqlite3_clear_bindings(statement)
+                bind(record.id.uuidString, at: 1, to: statement)
+                bind(record.monitorRunID.uuidString, at: 2, to: statement)
+                if let sessionID = record.sessionID { bind(sessionID.uuidString, at: 3, to: statement) }
+                else { sqlite3_bind_null(statement, 3) }
+                sqlite3_bind_double(statement, 4, record.observedAt.timeIntervalSince1970)
+                try bind(encode(record), at: 5, to: statement)
+                guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
+            }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+    public func logMonitorRecords(monitorRun: UUID) throws -> [LogMonitorRecord] {
+        let statement = try prepare("SELECT payload FROM log_monitor WHERE monitor_run=? ORDER BY timestamp,id")
+        defer { sqlite3_finalize(statement) }
+        bind(monitorRun.uuidString, at: 1, to: statement)
+        var result: [LogMonitorRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW { result.append(try decode(LogMonitorRecord.self, from: payload(statement, column: 0))) }
+        return result
+    }
+    public func integrityCheck() throws -> String {
+        let statement = try prepare("PRAGMA integrity_check")
+        defer { sqlite3_finalize(statement) }
+        var rows: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW { rows.append(String(cString: sqlite3_column_text(statement, 0))) }
+        return rows.isEmpty ? "unknown" : rows.joined(separator: "; ")
+    }
+    public func foreignKeyViolations() throws -> Int {
+        let statement = try prepare("PRAGMA foreign_key_check")
+        defer { sqlite3_finalize(statement) }
+        var count = 0
+        while sqlite3_step(statement) == SQLITE_ROW { count += 1 }
+        return count
     }
     public func sessions() throws -> [SessionRecord] {
         let statement = try prepare("SELECT payload FROM sessions ORDER BY started DESC")

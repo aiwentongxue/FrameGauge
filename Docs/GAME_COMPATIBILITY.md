@@ -12,3 +12,9 @@
 等级 A 表示获得与实际游戏 PID 和单一 Metal 图层核对的 HUD 逐帧数据；B 表示只有目标进程的聚合 Metal 窗口 FPS；C 表示只有硬件/进程指标；D 表示无法确认游戏渲染 PID；E 表示目标启动或采集方式破坏正常运行。每个等级按具体启动与测试窗口判定，不能由其他游戏或版本推定。
 
 HUD 日志仅记录 presented 帧，无法区分游戏原始帧与生成帧。系统 GPU 指标也不能解释为游戏独占值。
+
+## v0.3.3 · CrossOver《原神》身份实测
+
+`CrossOver 25 for Genshin Impact` 25.1.1、Bottle `yuanshen`、D3DMetal。真实进程 PID 20349 的 `proc_pidpath` 是 `winetemp-…/ZFGameBrowser.exe`，`KERN_PROCARGS2` 的 argv 含 `A:\Genshin Impact Game\YuanShen.exe`。修复后稳定 key 为 `wine:yuanshen:a:\genshin impact game\yuanshen.exe`，显示名 `YuanShen`，后端 `d3dmetal`，置信度 `inferred`；界面可由用户确认成“原神”。
+
+`winetemp` 随机目录不进入 key；同一 Bottle 搬家、PID 改变、进程显示名改变都不改变 key。其他 Wine 环境只要提供 `WINEPREFIX` 与可执行路径即可复用同一规则；无法唯一确定时显示“未解析”，不猜测游戏名。

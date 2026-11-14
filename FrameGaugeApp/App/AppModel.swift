@@ -28,8 +28,14 @@ final class AppModel: ObservableObject {
     @Published var longFrameThresholdMS: Double = 33.33
     @Published var externalLogHealth: ExternalLogHealth?
     @Published var externalLogWarning: String?
+    @Published var gameIdentity: GameIdentity?
+    @Published var identityNameDraft = ""
+    @Published var identityMessage: String?
+    @Published var auditSummary: String?
     private var store: TelemetryStore?
     private var recorder: RecordingCoordinator?
+    private var hudQueue: FrameIngestQueue?
+    private var externalMonitorRun: UUID?
     private var timer: Timer?
     private let hotkey = GlobalHotkey()
     private let privileged = PrivilegedMetricsController()
@@ -37,8 +43,7 @@ final class AppModel: ObservableObject {
     private let hudLogFollower = HUDLogFollower()
     private let externalLogMonitor = ExternalLogMonitor()
     private var hudIdentity: ProcessIdentity?
-    private var pendingHUDBatches: [HUDFrameBatch] = []
-    private var hudReady = false
+    private var hudGate: HUDBatchGate?
     private var powerTimer: Timer?
     init() {
         let refresh = CGDisplayCopyDisplayMode(CGMainDisplayID())?.refreshRate ?? 0
@@ -48,7 +53,10 @@ final class AppModel: ObservableObject {
                 URL(fileURLWithPath: $0, isDirectory: true).appendingPathComponent("telemetry.sqlite")
             } ?? TelemetryStore.defaultURL()
             let newStore = try TelemetryStore(url: databaseURL)
-            store = newStore; recorder = RecordingCoordinator(store: newStore)
+            store = newStore
+            let coordinator = RecordingCoordinator(store: newStore)
+            recorder = coordinator
+            hudQueue = Self.makeQueue(coordinator: coordinator)
         } catch { errorMessage = "无法打开录制数据库：\(error.localizedDescription)" }
         if let saved = UserDefaults.standard.data(forKey: "recordingConfiguration"), let decoded = try? JSONDecoder().decode(RecordingConfiguration.self, from: saved) { configuration = decoded }
         shortcutKey = UserDefaults.standard.string(forKey: "shortcutKey") ?? "R"
@@ -67,40 +75,99 @@ final class AppModel: ObservableObject {
             Task { @MainActor [weak self] in await self?.refreshStatus() }
         }
     }
+
+    private static func makeQueue(coordinator: RecordingCoordinator) -> FrameIngestQueue {
+        FrameIngestQueue { item in
+            await coordinator.ingestHUD(item.batch, from: item.process, sourceID: item.sourceID)
+        }
+    }
+
+    private func resetHUDQueue() {
+        guard let recorder else { return }
+        hudQueue?.close()
+        hudQueue = Self.makeQueue(coordinator: recorder)
+    }
+
     func refreshProcesses() {
         let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
         processes = running.compactMap { app in
             ProcessCatalog.identity(pid: app.processIdentifier, name: app.localizedName, bundleID: app.bundleIdentifier)
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        if let selected, !ProcessCatalog.stillRunning(selected) { self.selected = nil }
+        if let selected, !ProcessCatalog.stillRunning(selected) { self.selected = nil; gameIdentity = nil }
     }
+
     func chooseManualPID() {
         guard let pid = Int32(manualPID), let identity = ProcessCatalog.identity(pid: pid) else { errorMessage = "该 PID 无法读取或进程已退出"; return }
         selected = identity
+        resolveIdentity(for: identity)
     }
+
+    func selectProcess(_ identity: ProcessIdentity?) {
+        selected = identity
+        guard let identity else { gameIdentity = nil; identityNameDraft = ""; return }
+        resolveIdentity(for: identity)
+    }
+
+    func resolveIdentity(for process: ProcessIdentity) {
+        gameIdentity = nil; identityMessage = "正在读取启动参数与容器信息"
+        Task.detached { [weak self] in
+            let identity = GameIdentityProbe.resolve(process: process, detectBackend: true)
+            await MainActor.run { [weak self] in
+                guard let self, self.selected?.id == process.id else { return }
+                let named = self.applyingStoredName(to: identity)
+                self.gameIdentity = named
+                self.identityNameDraft = named.displayName
+                self.identityMessage = named.confirmedByUser ? "已使用你确认的名称" : "自动识别；可在下方确认名称"
+            }
+        }
+    }
+
+    func confirmIdentityName() {
+        guard let identity = gameIdentity else { return }
+        let renamed = identity.renamed(identityNameDraft)
+        gameIdentity = renamed
+        var names = UserDefaults.standard.dictionary(forKey: "gameIdentityNames") as? [String: String] ?? [:]
+        names[renamed.key] = renamed.displayName
+        UserDefaults.standard.set(names, forKey: "gameIdentityNames")
+        identityMessage = "已保存名称：\(renamed.displayName)"
+    }
+
+    private func applyingStoredName(to identity: GameIdentity) -> GameIdentity {
+        let names = UserDefaults.standard.dictionary(forKey: "gameIdentityNames") as? [String: String] ?? [:]
+        guard let name = names[identity.key], !name.isEmpty else { return identity }
+        return identity.renamed(name)
+    }
+
+    private func resolvedIdentity(for process: ProcessIdentity) async -> GameIdentity {
+        if let gameIdentity, selected?.id == process.id { return gameIdentity }
+        return await Task.detached { GameIdentityProbe.resolve(process: process, detectBackend: true) }.value
+    }
+
     func saveConfiguration() {
         if let data = try? JSONEncoder().encode(configuration) { UserDefaults.standard.set(data, forKey: "recordingConfiguration") }
     }
+
     func toggleRecording() async {
         if status.state == .recording {
             powerTimer?.invalidate(); powerTimer = nil; privileged.stop()
             hudLauncher.stopReading()
             hudLogFollower.stopReading()
+            hudQueue?.close()
+            await hudQueue?.drain()
+            hudGate?.close(); hudGate = nil
             hudIdentity = nil
-            hudReady = false; pendingHUDBatches = []
-            // stopReading performs one final synchronous poll. Its callbacks
-            // enqueue MainActor work, so let that work reach the recorder before
-            // closing the session.
-            try? await Task.sleep(for: .milliseconds(250))
             if let scene = activeScene { try? await recorder?.endScene(scene); activeScene = nil }
-            await recorder?.stop(); await refreshStatus(); await loadHistory(); return
+            await recorder?.stop()
+            await refreshStatus(); await loadHistory(); resetHUDQueue(); return
         }
         guard let selected else { errorMessage = "请先选择游戏进程"; return }
         guard let recorder else { return }
         do {
             saveConfiguration()
+            let identity = await resolvedIdentity(for: selected)
+            gameIdentity = applyingStoredName(to: identity)
             await recorder.setLongFrameThreshold(longFrameThresholdMS)
-            try await recorder.start(target: selected, configuration: configuration)
+            try await recorder.start(target: selected, configuration: configuration, gameIdentity: gameIdentity)
             await refreshStatus()
             if configuration.privilegedEnabled {
                 if privileged.approved {
@@ -118,6 +185,7 @@ final class AppModel: ObservableObject {
             }
         } catch { errorMessage = error.localizedDescription }
     }
+
     func chooseAppForHUD() {
         guard status.state != .recording else { return }
         let panel = NSOpenPanel()
@@ -134,6 +202,7 @@ final class AppModel: ObservableObject {
         }
         hudLaunchCandidate = url
     }
+
     func chooseCrossOverHUDLog() {
         guard status.state != .recording, let selected, ProcessCatalog.stillRunning(selected) else {
             errorMessage = "请先选择正在运行的游戏 PID"; return
@@ -148,30 +217,32 @@ final class AppModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         hudLogCandidate = url
     }
+
     func confirmCrossOverHUDAttach() async {
-        guard let url = hudLogCandidate, let selected, let recorder else { return }
+        guard let url = hudLogCandidate, let selected, let recorder, let queue = hudQueue else { return }
         hudLogCandidate = nil
         do {
             saveConfiguration()
+            let identity = await resolvedIdentity(for: selected)
+            gameIdentity = applyingStoredName(to: identity)
             await recorder.setLongFrameThreshold(longFrameThresholdMS)
-            try await recorder.start(target: selected, configuration: configuration, expectsHUD: true)
-            try hudLogFollower.start(logURL: url, target: selected, onBatch: { [weak self] batch in
-                Task { @MainActor [weak self] in
-                    await self?.recorder?.ingestHUD(batch, from: selected,
-                                                    sourceID: FrameStatisticsEngine.crossOverHUDSourceID)
-                }
-            }, onIssue: { [weak self] issue in
+            try await recorder.start(target: selected, configuration: configuration, expectsHUD: true, gameIdentity: gameIdentity)
+            try hudLogFollower.start(logURL: url, target: selected, onBatch: { batch in
+                queue.post(FrameIngestQueue.Item(batch: batch, process: selected,
+                                                 sourceID: FrameStatisticsEngine.crossOverHUDSourceID))
+            }, onIssue: { issue in
                 Task { @MainActor [weak self] in
                     await self?.recorder?.recordCollectorIssue(issue, source: FrameStatisticsEngine.crossOverHUDSourceID)
                 }
             })
             guard let sessionID = await recorder.status().session?.id else { throw StoreError.sessionMissing }
             externalLogHealth = nil; externalLogWarning = nil
+            let run = UUID(); externalMonitorRun = run
             externalLogMonitor.start(url: url, target: selected, onReading: { [weak self] reading, save in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.externalLogHealth = reading
-                    if save { try? await self.store?.append(reading.samples(sessionID: sessionID, path: url.path)) }
+                    if save { await self.recorder?.ingestExternalLogHealth(reading, path: url.path, sessionID: sessionID, monitorRun: run) }
                     switch reading.alert {
                     case .normal: self.externalLogWarning = nil
                     case .warning: self.externalLogWarning = "CrossOver 日志已达警告线或持续快速增长，请关注剩余空间。"
@@ -192,26 +263,24 @@ final class AppModel: ObservableObject {
             await refreshStatus()
         } catch {
             hudLogFollower.stopReading()
+            hudQueue?.close(); await hudQueue?.drain()
             await recorder.stop(reason: "HUD log attach failed")
             await refreshStatus()
+            resetHUDQueue()
             errorMessage = "附加 CrossOver HUD 日志失败：\(error.localizedDescription)"
         }
     }
+
     func confirmHUDLaunch() async {
-        guard let url = hudLaunchCandidate, let recorder else { return }
+        guard let url = hudLaunchCandidate, let recorder, let queue = hudQueue else { return }
         hudLaunchCandidate = nil
-        hudReady = false; pendingHUDBatches = []
+        hudGate?.close()
+        let gate = HUDBatchGate()
+        hudGate = gate
         do {
             saveConfiguration()
-            let identity = try hudLauncher.launch(appURL: url, onBatch: { [weak self] batch in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if self.hudReady, let identity = self.hudIdentity {
-                        await self.recorder?.ingestHUD(batch, from: identity)
-                    } else {
-                        self.pendingHUDBatches.append(batch)
-                    }
-                }
+            let identity = try hudLauncher.launch(appURL: url, onBatch: { batch in
+                gate.post(batch)
             }, onIssue: { [weak self] issue in
                 Task { @MainActor [weak self] in
                     await self?.recorder?.recordCollectorIssue(issue, source: "Metal Performance HUD")
@@ -219,21 +288,24 @@ final class AppModel: ObservableObject {
             })
             hudIdentity = identity
             selected = identity
+            let resolved = await Task.detached { GameIdentityProbe.resolve(process: identity, detectBackend: true) }.value
+            gameIdentity = applyingStoredName(to: resolved)
+            identityNameDraft = gameIdentity?.displayName ?? identity.name
             await recorder.setLongFrameThreshold(longFrameThresholdMS)
-            try await recorder.start(target: identity, configuration: configuration, expectsHUD: true)
-            while !pendingHUDBatches.isEmpty {
-                let batch = pendingHUDBatches.removeFirst()
-                await recorder.ingestHUD(batch, from: identity)
+            try await recorder.start(target: identity, configuration: configuration, expectsHUD: true, gameIdentity: gameIdentity)
+            gate.attach { batch in
+                queue.post(FrameIngestQueue.Item(batch: batch, process: identity,
+                                                 sourceID: FrameStatisticsEngine.hudSourceID))
             }
-            hudReady = true
             await refreshStatus()
         } catch {
             hudLauncher.stopReading()
+            hudGate?.close(); hudGate = nil
             hudIdentity = nil
-            hudReady = false; pendingHUDBatches = []
             errorMessage = "受控启动失败：\(error.localizedDescription)"
         }
     }
+
     func toggleScene() async {
         guard let recorder else { return }
         do {
@@ -241,14 +313,17 @@ final class AppModel: ObservableObject {
             else { activeScene = try await recorder.startScene(sceneLabel); sceneLabel = "" }
         } catch { errorMessage = error.localizedDescription }
     }
+
     func updateLongFrameThreshold() {
         guard longFrameThresholdMS.isFinite && longFrameThresholdMS > 0 else { return }
         Task { await recorder?.setLongFrameThreshold(longFrameThresholdMS) }
     }
+
     func addMarker(_ note: String) async {
         do { try await recorder?.addMarker(note.isEmpty ? "事件" : note) }
         catch { errorMessage = error.localizedDescription }
     }
+
     func refreshStatus() async {
         if let recorder {
             let old = status.state
@@ -257,21 +332,31 @@ final class AppModel: ObservableObject {
                 powerTimer?.invalidate(); powerTimer = nil; privileged.stop()
                 hudLauncher.stopReading()
                 hudLogFollower.stopReading()
-                hudIdentity = nil; hudReady = false; pendingHUDBatches = []
+                hudGate?.close(); hudGate = nil
+                hudIdentity = nil
                 await loadHistory()
             }
         }
     }
+
     func loadHistory() async {
         guard let store else { return }
         do { sessions = try await store.sessions() }
         catch { errorMessage = error.localizedDescription }
     }
+
     func openSession(_ session: SessionRecord) async {
         selectedSession = session
         do { historySnapshot = try await store?.snapshot(id: session.id) }
         catch { errorMessage = error.localizedDescription }
     }
+
+    func auditSelectedSession() async {
+        guard let session = selectedSession, let recorder else { return }
+        do { auditSummary = try await recorder.auditMetadata(sessionID: session.id).summary }
+        catch { errorMessage = error.localizedDescription }
+    }
+
     func export(_ kind: String) {
         guard let snapshot = historySnapshot, let store else { return }
         let panel = NSSavePanel(); panel.nameFieldStringValue = "FrameGauge-\(snapshot.session.id.uuidString).\(kind)"
@@ -284,6 +369,7 @@ final class AppModel: ObservableObject {
             } catch { await MainActor.run { self?.errorMessage = error.localizedDescription } }
         }
     }
+
     func installHotkey() {
         UserDefaults.standard.set(shortcutKey, forKey: "shortcutKey")
         UserDefaults.standard.set(shortcutCommand, forKey: "shortcutCommand")
@@ -294,6 +380,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor [weak self] in await self?.toggleRecording() }
         }
     }
+
     func registerPrivilegedMode() {
         do {
             try privileged.requestRegistration()
@@ -301,8 +388,10 @@ final class AppModel: ObservableObject {
             privilegedMessage = privilegedApproved ? "管理员采集已获批准" : "请在系统设置的登录项中允许 FrameGauge 后重试"
         } catch { privilegedMessage = "注册失败：\(error.localizedDescription)" }
     }
+
     func openPrivilegedSettings() { privileged.openSettings() }
     func refreshPrivilegeStatus() { privilegedApproved = privileged.approved }
+
     private func beginPowerPolling() {
         powerTimer?.invalidate()
         powerTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in

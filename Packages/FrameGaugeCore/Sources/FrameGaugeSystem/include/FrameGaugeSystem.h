@@ -86,6 +86,7 @@ int fg_memory(FGMemory *out);
 int fg_process(pid_t pid, FGProcess *out);
 int fg_process_path(pid_t pid, char *buffer, int capacity);
 int fg_list_pids(pid_t *buffer, int capacity);
+int fg_process_arguments(pid_t pid, char *buffer, int capacity);
 int fg_battery(FGBattery *out);
 int fg_gpu(FGGPU *buffer, int capacity);
 int fg_network_interfaces(FGNetworkInterface *buffer, int capacity);

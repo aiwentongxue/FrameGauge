@@ -1,9 +1,13 @@
 import Foundation
 
 public enum RecordingError: Error, LocalizedError, Sendable {
-    case targetMissing, alreadyRecording
+    case targetMissing, alreadyRecording, sessionFinalized
     public var errorDescription: String? {
-        switch self { case .targetMissing: "Target process is no longer running"; case .alreadyRecording: "A recording is already active" }
+        switch self {
+        case .targetMissing: "Target process is no longer running"
+        case .alreadyRecording: "A recording is already active"
+        case .sessionFinalized: "Session is already finalized"
+        }
     }
 }
 
@@ -17,12 +21,14 @@ public struct RecordingStatus: Sendable {
     public let frameStatistics: FrameStatistics?
     public let frameStatus: String
     public let frameAnalysis: FrameAnalysisResult?
+    public let lateWriteAttempts: Int
     public init(state: RecordingState, session: SessionRecord?, latest: [String: MetricSample], sampleCount: Int, error: String?,
                 frameCount: Int = 0, frameStatistics: FrameStatistics? = nil, frameStatus: String = "逐帧来源未启用",
-                frameAnalysis: FrameAnalysisResult? = nil) {
+                frameAnalysis: FrameAnalysisResult? = nil, lateWriteAttempts: Int = 0) {
         self.state = state; self.session = session; self.latest = latest; self.sampleCount = sampleCount; self.error = error
         self.frameCount = frameCount; self.frameStatistics = frameStatistics; self.frameStatus = frameStatus
         self.frameAnalysis = frameAnalysis
+        self.lateWriteAttempts = lateWriteAttempts
     }
 }
 
@@ -37,6 +43,8 @@ public actor RecordingCoordinator {
     private var pending: [MetricSample] = []
     private var pendingFrames: [FrameSample] = []
     private var pendingBatches: [HUDBatchEvidence] = []
+    private var pendingSources: [HUDLogSource] = []
+    private var seenSourceKeys: Set<String> = []
     private var recentFrames: [FrameSample] = []
     private var analysis: FrameAnalysisResult?
     private var validator = FrameSequenceValidator()
@@ -52,16 +60,23 @@ public actor RecordingCoordinator {
     private var latest: [String: MetricSample] = [:]
     private var count = 0
     private var lastFlush = DispatchTime.now().uptimeNanoseconds
+    private var lastAnalysisUptime: UInt64 = 0
+    private var analysisInterval: TimeInterval = 2
     private var errorMessage: String?
     private var fatalStorageError = false
+    private var lateWriteAttempts = 0
+    private var lastLateWriteReason: String?
+
     public init(store: TelemetryStore) { self.store = store }
+
     public func status() -> RecordingStatus {
         let currentAnalysis = analysis ?? session.map { FrameAnalyzer.analyze(session: $0, frames: recentFrames, samples: Array(latest.values)) }
         return RecordingStatus(state: state, session: session, latest: latest, sampleCount: count, error: errorMessage,
                         frameCount: frameCount,
                         frameStatistics: currentAnalysis?.fullStatistics ?? currentAnalysis?.segments.max(by: { $0.statistics.validCount < $1.statistics.validCount })?.statistics,
-                        frameStatus: frameStatus, frameAnalysis: currentAnalysis)
+                        frameStatus: frameStatus, frameAnalysis: currentAnalysis, lateWriteAttempts: lateWriteAttempts)
     }
+
     public func setLongFrameThreshold(_ milliseconds: Double) async {
         guard milliseconds.isFinite && milliseconds > 0 else { return }
         longFrameThresholdMS = milliseconds
@@ -71,16 +86,19 @@ public actor RecordingCoordinator {
             try? await store.saveSession(record)
         }
     }
-    public func start(target: ProcessIdentity, configuration: RecordingConfiguration, expectsHUD: Bool = false) async throws {
+
+    public func start(target: ProcessIdentity, configuration: RecordingConfiguration, expectsHUD: Bool = false,
+                      gameIdentity: GameIdentity? = nil) async throws {
         guard state != .recording && state != .preparing && state != .stopping && !isFlushing else { throw RecordingError.alreadyRecording }
         guard ProcessCatalog.stillRunning(target) else { throw RecordingError.targetMissing }
         state = .preparing; errorMessage = nil; fatalStorageError = false; latest = [:]; count = 0; pending = []
-        pendingFrames = []; pendingBatches = []; recentFrames = []; analysis = nil
+        pendingFrames = []; pendingBatches = []; pendingSources = []; seenSourceKeys = []
+        recentFrames = []; analysis = nil; lateWriteAttempts = 0; lastLateWriteReason = nil
         validator = FrameSequenceValidator(); frameCount = 0
         frameStatus = expectsHUD ? "等待 Metal HUD 逐帧数据及单图层核对" : "当前进程未通过 FrameGauge 受控启动；逐帧不可用"
         verifiedLayerCount = nil; verifiedLayerName = nil; frameStatisticsBlocked = false
-        lastHUDResetBatchTime = nil
-        var new = SessionRecord(target: target, configuration: configuration)
+        lastHUDResetBatchTime = nil; lastAnalysisUptime = 0; analysisInterval = 2
+        var new = SessionRecord(target: target, configuration: configuration, gameIdentity: gameIdentity)
         new.longFrameThresholdMS = longFrameThresholdMS
         do {
             try await store.saveSession(new)
@@ -141,26 +159,43 @@ public actor RecordingCoordinator {
             throw error
         }
     }
+
     private static let sensorMetrics: Set<MetricID> = [.cpuFrequency, .cpuEFrequency, .cpuPFrequency, .gpuFrequency, .cpuTemperature, .gpuTemperature, .fanRPM, .cpuSensorPower, .gpuSensorPower]
+
+    private func noteLateWrite(_ source: String) {
+        lateWriteAttempts += 1
+        lastLateWriteReason = "\(source) rejected after \(state.rawValue)"
+    }
+
     public func ingestProcessNetwork(_ reading: ProcessNetworkCounters?) async {
-        guard state == .recording, let session, let sampler else { return }
+        guard state == .recording, let session, let sampler else { noteLateWrite("process network"); return }
         await ingest(sampler.processNetwork(sessionID: session.id, counters: reading).filter {
             session.configuration.enabled.contains($0.metric)
         })
     }
+
     private func fastTick() async {
         guard state == .recording, let session, let sampler else { return }
         guard ProcessCatalog.stillRunning(session.target) else { await stop(reason: "Target process exited"); return }
         let enabled = session.configuration.enabled
         await ingest(sampler.cpu(sessionID: session.id, enabled: enabled) + sampler.memory(sessionID: session.id, enabled: enabled))
     }
+
     private func ingest(_ samples: [MetricSample]) async {
-        guard state == .recording, !samples.isEmpty else { return }
+        guard state == .recording, !samples.isEmpty, let session else {
+            if !samples.isEmpty { noteLateWrite("performance samples") }
+            return
+        }
         for sample in samples { latest[sample.seriesID] = sample }
         pending.append(contentsOf: samples)
         let now = DispatchTime.now().uptimeNanoseconds
         if pending.count >= 100 || now - lastFlush >= 1_000_000_000 { await flush() }
+        // Actor reentrancy: `flush` yields to the store; a stop can land inside
+        // that window. Anything queued after a terminal state is reported, not
+        // written.
+        if state != .recording && !samples.isEmpty { noteLateWrite("performance samples after flush") }
     }
+
     private func flush() async {
         if isFlushing {
             await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
@@ -168,19 +203,23 @@ public actor RecordingCoordinator {
             }
             return
         }
-        guard !fatalStorageError, !pending.isEmpty || !pendingFrames.isEmpty || !pendingBatches.isEmpty else { return }
+        guard !fatalStorageError else { return }
+        guard !pending.isEmpty || !pendingFrames.isEmpty || !pendingBatches.isEmpty || !pendingSources.isEmpty else { return }
         isFlushing = true
-        while (!pending.isEmpty || !pendingFrames.isEmpty || !pendingBatches.isEmpty) && !fatalStorageError {
+        while (!pending.isEmpty || !pendingFrames.isEmpty || !pendingBatches.isEmpty || !pendingSources.isEmpty) && !fatalStorageError {
             // Remove the batch before yielding to the store actor. Ingest can add more
             // samples during that await; they must remain queued for the next pass.
             let batch = pending
             let frameBatch = pendingFrames
             let evidenceBatch = pendingBatches
+            let sourceBatch = pendingSources
             pending.removeAll(keepingCapacity: true)
             pendingFrames.removeAll(keepingCapacity: true)
             pendingBatches.removeAll(keepingCapacity: true)
+            pendingSources.removeAll(keepingCapacity: true)
             do {
                 try await store.append(batch)
+                try await store.appendHUDLogSources(sourceBatch)
                 try await store.appendHUDBatches(evidenceBatch)
                 try await store.appendFrames(frameBatch)
                 count += batch.count
@@ -203,48 +242,86 @@ public actor RecordingCoordinator {
         flushWaiters.removeAll(keepingCapacity: true)
         for waiter in waiters { waiter.resume() }
     }
+
+    private func drainPending() async {
+        while true {
+            if isFlushing {
+                await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                    flushWaiters.append(waiter)
+                }
+                continue
+            }
+            if pending.isEmpty && pendingFrames.isEmpty && pendingBatches.isEmpty && pendingSources.isEmpty { return }
+            await flush()
+        }
+    }
+
     public func addMarker(_ note: String) async throws {
-        guard state == .recording, let session else { return }
+        guard state == .recording, let session else { noteLateWrite("marker"); return }
         try await store.addMarker(EventMarker(sessionID: session.id, note: note))
     }
+
     public func startScene(_ label: String) async throws -> SceneSegment? {
-        guard state == .recording, let session else { return nil }
+        guard state == .recording, let session else { noteLateWrite("scene"); return nil }
         let scene = SceneSegment(sessionID: session.id, label: label.isEmpty ? "自定义场景" : label)
         try await store.saveScene(scene)
         return scene
     }
+
     public func endScene(_ scene: SceneSegment) async throws {
         guard state == .recording, scene.endedAt == nil else { return }
         var ended = scene
         ended.endedAt = Date()
         try await store.saveScene(ended)
     }
+
     public func ingestHUD(_ batch: HUDFrameBatch, from process: ProcessIdentity,
                           sourceID: String = FrameStatisticsEngine.hudSourceID) async {
-        guard state == .recording, let session, session.target.id == process.id else { return }
+        guard state == .recording, let session, session.target.id == process.id else {
+            noteLateWrite("HUD batch"); return
+        }
         guard sourceID == FrameStatisticsEngine.hudSourceID || sourceID == FrameStatisticsEngine.crossOverHUDSourceID else { return }
         let identified = HUDFrameBatch(firstSequence: batch.firstSequence, intervalsMS: batch.intervalsMS,
                                        gpuTimesMS: batch.gpuTimesMS, loggedAt: batch.loggedAt,
                                        layerID: batch.layerID ?? (!frameStatisticsBlocked && verifiedLayerCount == 1 ? verifiedLayerName : nil),
                                        id: batch.id, threadTag: batch.threadTag, fileOffset: batch.fileOffset,
                                        fileNumber: batch.fileNumber, ordinal: batch.ordinal,
-                                       graphicsMemory: batch.graphicsMemory, processMemory: batch.processMemory)
+                                       graphicsMemory: batch.graphicsMemory, processMemory: batch.processMemory,
+                                       logPath: batch.logPath, byteLength: batch.provenance.byteLength,
+                                       generation: batch.generation)
         let frames = validator.validate(batch: identified, sessionID: session.id, process: process, sourceID: sourceID)
         guard !frames.isEmpty else { return }
+        if let number = identified.fileNumber, let generation = identified.generation {
+            let key = "\(number)-\(generation)"
+            if !seenSourceKeys.contains(key) {
+                seenSourceKeys.insert(key)
+                pendingSources.append(HUDLogSource(sessionID: session.id, path: identified.logPath, fileNumber: number,
+                                                   generation: generation, firstOffset: identified.fileOffset,
+                                                   firstOrdinal: identified.ordinal))
+            }
+        }
         pendingBatches.append(HUDBatchEvidence(batch: identified, sessionID: session.id, sourceID: sourceID, process: process))
         pendingFrames.append(contentsOf: frames)
         recentFrames.append(contentsOf: frames)
-        if recentFrames.count - (analysis?.totalFrames ?? 0) >= 300 || analysis == nil ||
-            (frameStatisticsBlocked && analysis?.level == .completeFrames) ||
-            (analysis?.segments.isEmpty == true && (analysis?.totalFrames ?? 0) < 60 && recentFrames.count >= 60) {
+        let now = DispatchTime.now().uptimeNanoseconds
+        let needsImmediate = analysis == nil
+            || (frameStatisticsBlocked && analysis?.level == .completeFrames)
+            || (analysis?.segments.isEmpty == true && recentFrames.count >= 60 && (analysis?.totalFrames ?? 0) < recentFrames.count)
+        if needsImmediate || now - lastAnalysisUptime >= UInt64(analysisInterval * 1_000_000_000) {
+            let started = DispatchTime.now().uptimeNanoseconds
             analysis = FrameAnalyzer.analyze(session: self.session ?? session, frames: recentFrames, samples: Array(latest.values))
+            let took = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
+            analysisInterval = min(10, max(2, took * 4))
+            lastAnalysisUptime = DispatchTime.now().uptimeNanoseconds
         }
         frameStatus = analysis.map { "逐帧等级：\($0.level.title)；有效 \($0.eligibleFrames)/\($0.totalFrames) 帧；\($0.reason ?? "连续区间可信")" } ?? "等待逐帧分析"
-        let now = DispatchTime.now().uptimeNanoseconds
         if pendingFrames.count >= 100 || now - lastFlush >= 1_000_000_000 { await flush() }
     }
+
     public func ingestPower(_ readings: [PowerMetricReading]) async {
-        guard state == .recording, let session, session.configuration.privilegedEnabled else { return }
+        guard state == .recording, let session, session.configuration.privilegedEnabled else {
+            noteLateWrite("power readings"); return
+        }
         let samples = readings.filter { session.configuration.enabled.contains($0.metric) }.map { reading in
             MetricSample(sessionID: session.id, metric: reading.metric, value: reading.value, windowSeconds: 2,
                          source: "powermetrics plist: \(reading.sourceKey)", scope: "system SoC subsystem",
@@ -252,8 +329,9 @@ public actor RecordingCoordinator {
         }
         await ingest(samples)
     }
+
     public func ingestMetal(_ reading: MetalWindowReading) async {
-        guard state == .recording, let session else { return }
+        guard state == .recording, let session else { noteLateWrite("metal window"); return }
         // A missing Configuration.Name is displayed as "Metal layer" by the
         // window collector, but that placeholder cannot verify HUD identity.
         // It is common for a newly created Wine layer to acquire its name a
@@ -286,9 +364,25 @@ public actor RecordingCoordinator {
         }
         await ingest(samples)
     }
+
+    /// External CrossOver log health. During recording the reading is a session
+    /// sample; after finalization it goes to the diagnostic table so a sealed
+    /// session cannot grow.
+    public func ingestExternalLogHealth(_ health: ExternalLogHealth, path: String,
+                                        sessionID: UUID?, monitorRun: UUID) async {
+        if state == .recording, let session, session.id == sessionID {
+            await ingest(health.samples(sessionID: session.id, path: path))
+            return
+        }
+        let record = LogMonitorRecord(monitorRunID: monitorRun, sessionID: sessionID, path: path, health: health)
+        do { try await store.appendLogMonitor([record]) }
+        catch { errorMessage = "Diagnostic log monitor write failed: \(error.localizedDescription)" }
+    }
+
     public func recordCollectorIssue(_ issue: String, source: String) async { await setCollectorError(issue, source: source) }
+
     public func markPowerUnavailable(_ issue: String) async {
-        guard state == .recording, let session else { return }
+        guard state == .recording, let session else { noteLateWrite("power unavailable"); return }
         await setCollectorError(issue, source: "powermetrics")
         let missing = [MetricID.cpuPower, .gpuPower].filter { session.configuration.enabled.contains($0) }.map { metric in
             MetricSample(sessionID: session.id, metric: metric, value: nil, windowSeconds: 0,
@@ -296,23 +390,41 @@ public actor RecordingCoordinator {
         }
         await ingest(missing)
     }
+
     private func setCollectorError(_ issue: String, source: String = "collector") async {
-        guard state == .recording else { return }
+        guard state == .recording else { noteLateWrite("collector issue"); return }
         errorMessage = issue
         if let session { try? await store.addIssue(CollectorIssue(sessionID: session.id, source: source, message: issue)) }
     }
+
     public func stop(reason: String = "Stopped by user") async {
-        guard state == .recording || state == .failed, var session else { return }
-        state = .stopping; tasks.forEach { $0.cancel() }; tasks = []
+        guard state == .recording || state == .failed, var session else {
+            if state == .completed || state == .stopping { noteLateWrite("stop") }
+            return
+        }
+        state = .stopping
+        tasks.forEach { $0.cancel() }; tasks = []
         metal?.stop(); metal = nil
         processNetwork?.stop(); processNetwork = nil
-        await flush()
+        await drainPending()
         analysis = FrameAnalyzer.analyze(session: session, frames: recentFrames, samples: Array(latest.values))
-        if let analysis { try? await store.saveFrameAnalysis(analysis, sessionID: session.id) }
         session.state = fatalStorageError ? .failed : .completed
         session.endedAt = Date(); session.stopReason = fatalStorageError ? errorMessage : reason
-        do { try await store.saveSession(session) }
-        catch { errorMessage = "Could not finalize session: \(error.localizedDescription)"; session.state = .failed }
+        do {
+            try await store.finalizeSession(session, analysis: analysis)
+        } catch {
+            errorMessage = "Could not finalize session: \(error.localizedDescription)"
+            session.state = .failed
+            try? await store.saveSession(session)
+        }
         self.session = session; self.sampler = nil; state = session.state
+    }
+
+    /// Frame metadata audit for a finished or active session.
+    public func auditMetadata(sessionID: UUID) async throws -> HUDMetadataAudit {
+        let snapshot = try await store.snapshot(id: sessionID)
+        let sources = try await store.hudLogSources(id: sessionID)
+        return HUDMetadataAuditor.audit(session: snapshot.session, frames: snapshot.frames,
+                                        batches: snapshot.hudBatches, sources: sources, issues: snapshot.issues)
     }
 }

@@ -9,6 +9,27 @@ public protocol FrameDataProvider: Sendable {
     var capabilities: Set<FrameCapability> { get }
 }
 
+/// Where a HUD batch came from. File-backed readers fill the file fields;
+/// stderr relays legitimately have no file location and leave them nil
+/// instead of inventing a placeholder.
+public struct HUDLogProvenance: Codable, Sendable, Hashable {
+    public let logPath: String?
+    public let fileNumber: UInt64?
+    public let generation: Int?
+    public let byteOffset: UInt64?
+    public let byteLength: Int
+    public let threadTag: String?
+    public let batchOrdinal: Int64?
+    public let receivedAt: Date
+    public init(logPath: String?, fileNumber: UInt64?, generation: Int?, byteOffset: UInt64?, byteLength: Int,
+                threadTag: String?, batchOrdinal: Int64?, receivedAt: Date) {
+        self.logPath = logPath; self.fileNumber = fileNumber; self.generation = generation
+        self.byteOffset = byteOffset; self.byteLength = byteLength
+        self.threadTag = threadTag; self.batchOrdinal = batchOrdinal; self.receivedAt = receivedAt
+    }
+    public var hasFileLocation: Bool { fileNumber != nil && byteOffset != nil }
+}
+
 public struct HUDFrameBatch: Sendable {
     public let id: UUID
     public let firstSequence: Int64
@@ -16,20 +37,26 @@ public struct HUDFrameBatch: Sendable {
     public let gpuTimesMS: [Double]
     public let loggedAt: Date
     public let layerID: String?
-    public let threadTag: String?
-    public let fileOffset: UInt64?
-    public let fileNumber: UInt64?
-    public let ordinal: Int64?
+    public let provenance: HUDLogProvenance
     public let graphicsMemory: Double?
     public let processMemory: Double?
+    public var threadTag: String? { provenance.threadTag }
+    public var fileOffset: UInt64? { provenance.byteOffset }
+    public var fileNumber: UInt64? { provenance.fileNumber }
+    public var ordinal: Int64? { provenance.batchOrdinal }
+    public var logPath: String? { provenance.logPath }
+    public var generation: Int? { provenance.generation }
     public init(firstSequence: Int64, intervalsMS: [Double], gpuTimesMS: [Double], loggedAt: Date = Date(), layerID: String? = nil,
                 id: UUID = UUID(), threadTag: String? = nil, fileOffset: UInt64? = nil, fileNumber: UInt64? = nil,
-                ordinal: Int64? = nil, graphicsMemory: Double? = nil, processMemory: Double? = nil) {
+                ordinal: Int64? = nil, graphicsMemory: Double? = nil, processMemory: Double? = nil,
+                logPath: String? = nil, byteLength: Int? = nil, generation: Int? = nil) {
         self.id = id
         self.firstSequence = firstSequence; self.intervalsMS = intervalsMS; self.gpuTimesMS = gpuTimesMS
         self.loggedAt = loggedAt; self.layerID = layerID
-        self.threadTag = threadTag; self.fileOffset = fileOffset; self.fileNumber = fileNumber
-        self.ordinal = ordinal; self.graphicsMemory = graphicsMemory; self.processMemory = processMemory
+        self.provenance = HUDLogProvenance(logPath: logPath, fileNumber: fileNumber, generation: generation,
+                                           byteOffset: fileOffset, byteLength: byteLength ?? 0,
+                                           threadTag: threadTag, batchOrdinal: ordinal, receivedAt: loggedAt)
+        self.graphicsMemory = graphicsMemory; self.processMemory = processMemory
     }
 }
 

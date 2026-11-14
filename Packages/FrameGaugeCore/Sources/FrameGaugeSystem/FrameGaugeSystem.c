@@ -75,6 +75,14 @@ int fg_process_path(pid_t pid, char *buffer, int capacity) {
     return proc_pidpath(pid, buffer, (uint32_t)capacity);
 }
 
+int fg_process_arguments(pid_t pid, char *buffer, int capacity) {
+    int mib[3] = { CTL_KERN, KERN_PROCARGS2, (int)pid };
+    size_t size = (size_t)capacity;
+    /* Read-only: argv/environment are copied out for identity resolution. */
+    if (sysctl(mib, 3, buffer, &size, NULL, 0) != 0) return -1;
+    return (int)size;
+}
+
 int fg_list_pids(pid_t *buffer, int capacity) {
     int bytes = proc_listpids(PROC_ALL_PIDS, 0, buffer, capacity * (int)sizeof(pid_t));
     return bytes < 0 ? -1 : bytes / (int)sizeof(pid_t);

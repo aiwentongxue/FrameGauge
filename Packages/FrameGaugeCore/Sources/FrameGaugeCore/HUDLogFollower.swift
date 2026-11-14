@@ -1,5 +1,20 @@
 import Foundation
 
+public struct HUDReaderStatistics: Sendable {
+    public let bytesRead: UInt64
+    public let batchesEmitted: Int
+    public let batchesWithFileLocation: Int
+    public let malformedLines: Int
+    public let offsetDriftBytes: Int
+    public let rotations: Int
+    public let truncations: Int
+    public let backlogBytes: UInt64
+    public var summary: String {
+        "bytes=\(bytesRead) batches=\(batchesEmitted) with_file=\(batchesWithFileLocation) malformed=\(malformedLines) " +
+        "offset_drift=\(offsetDriftBytes) rotations=\(rotations) truncations=\(truncations) backlog=\(backlogBytes)"
+    }
+}
+
 /// Reads HUD lines from a log owned by an external launcher. No bytes from
 /// other Wine processes are passed to the recorder, and the file is never
 /// truncated or removed by FrameGauge.
@@ -11,6 +26,7 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
     private var reader: FileHandle?
     private var logURL: URL?
     private var fileNumber: UInt64?
+    private var generation = 0
     private var offset: UInt64 = 0
     private var partial = Data()
     private var partialStartOffset: UInt64 = 0
@@ -20,6 +36,14 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
     private var onBatch: (@Sendable (HUDFrameBatch) -> Void)?
     private var onIssue: (@Sendable (String) -> Void)?
     private var lostTargetReported = false
+    private var bytesRead: UInt64 = 0
+    private var emitted = 0
+    private var emittedWithFile = 0
+    private var malformed = 0
+    private var drift = 0
+    private var rotations = 0
+    private var truncations = 0
+    private var backlog: UInt64 = 0
 
     public init() {}
     deinit { stopReading() }
@@ -60,9 +84,11 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
             try handle.seek(toOffset: info.size)
             lock.lock()
             reader = handle; self.logURL = url; fileNumber = info.number; offset = info.size
-            partial = Data(); partialStartOffset = info.size; batchOrdinal = 0
+            partial = Data(); partialStartOffset = info.size; batchOrdinal = 0; generation = 0
             self.target = target; self.onBatch = onBatch; self.onIssue = onIssue
             lostTargetReported = false
+            bytesRead = 0; emitted = 0; emittedWithFile = 0; malformed = 0; drift = 0
+            rotations = 0; truncations = 0; backlog = 0
             let monitor = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "FrameGauge.ExternalHUDLogReader"))
             monitor.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100))
             monitor.setEventHandler { [weak self] in self?.poll() }
@@ -97,28 +123,39 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
             if oldNumber != info.number {
                 let replacement = try FileHandle(forReadingFrom: url)
                 lock.lock()
-                let old = reader; reader = replacement; fileNumber = info.number; offset = 0; partial = Data(); partialStartOffset = 0
+                let old = reader; reader = replacement; fileNumber = info.number; offset = 0
+                partial = Data(); partialStartOffset = 0
+                generation += 1; rotations += 1
                 lock.unlock()
                 try? old?.close()
                 report("External HUD log was replaced; unread bytes may be missing")
             } else if info.size < oldOffset {
-                lock.lock(); let handle = reader; offset = 0; partial = Data(); partialStartOffset = 0; lock.unlock()
+                lock.lock(); let handle = reader; offset = 0; partial = Data(); partialStartOffset = 0
+                generation += 1; truncations += 1
+                lock.unlock()
                 try handle?.seek(toOffset: 0)
                 report("External HUD log was truncated; unread bytes may be missing")
             }
-            lock.lock(); let handle = reader; lock.unlock()
+            lock.lock(); let handle = reader; let current = generation; lock.unlock()
             guard let handle else { return }
             var budget = 1_048_576
+            var readThisPoll = 0
             while budget > 0, let bytes = try handle.read(upToCount: min(65_536, budget)), !bytes.isEmpty {
-                lock.lock(); offset += UInt64(bytes.count); lock.unlock()
-                receive(bytes, expectedPID: target.pid)
+                lock.lock(); offset += UInt64(bytes.count); bytesRead += UInt64(bytes.count); lock.unlock()
+                receive(bytes, expectedPID: target.pid, generation: current)
                 budget -= bytes.count
+                readThisPoll += bytes.count
                 if bytes.count < 65_536 { break }
             }
+            lock.lock()
+            let remaining = info.size > offset ? info.size - offset : 0
+            if readThisPoll >= 1_048_576 { backlog = remaining }
+            else if remaining < backlog { backlog = remaining }
+            lock.unlock()
         } catch { report("External HUD log read failed: \(error.localizedDescription)") }
     }
 
-    private func receive(_ bytes: Data, expectedPID: Int32) {
+    private func receive(_ bytes: Data, expectedPID: Int32, generation: Int) {
         lock.lock()
         partial.append(bytes)
         var lines: [(Data, UInt64)] = []
@@ -143,10 +180,16 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
         if tooLong { partialStartOffset += UInt64(partial.count); partial = Data() }
         let callback = onBatch, issue = onIssue
         let number = fileNumber
+        let path = logURL?.path
+        let expected = offset
+        if expected != partialStartOffset + UInt64(partial.count) { drift += 1 }
         lock.unlock()
         if tooLong { issue?("External HUD log line exceeded 2 MB") }
         for (line, lineOffset) in lines {
-            guard let text = String(data: line, encoding: .utf8), text.contains("metal-HUD:") else { continue }
+            guard let text = String(data: line, encoding: .utf8), text.contains("metal-HUD:") else {
+                lock.lock(); malformed += 1; lock.unlock()
+                continue
+            }
             guard let tagged = Self.taggedProcess(in: text), tagged.pid == expectedPID else { continue }
             lock.lock(); batchOrdinal += 1; let ordinal = batchOrdinal; lock.unlock()
             if let batch = HUDLogParser.parse(text) {
@@ -154,9 +197,24 @@ public final class HUDLogFollower: @unchecked Sendable, FrameDataProvider {
                                         gpuTimesMS: batch.gpuTimesMS, loggedAt: batch.loggedAt,
                                         layerID: batch.layerID, id: batch.id, threadTag: tagged.thread,
                                         fileOffset: lineOffset, fileNumber: number, ordinal: ordinal,
-                                        graphicsMemory: batch.graphicsMemory, processMemory: batch.processMemory))
-            } else { issue?("Malformed Metal HUD frame batch for PID \(expectedPID), file \(number.map(String.init) ?? "unknown") offset \(lineOffset)") }
+                                        graphicsMemory: batch.graphicsMemory, processMemory: batch.processMemory,
+                                        logPath: path, byteLength: line.count, generation: generation))
+                lock.lock()
+                emitted += 1
+                if number != nil { emittedWithFile += 1 }
+                lock.unlock()
+            } else {
+                lock.lock(); malformed += 1; lock.unlock()
+                issue?("Malformed Metal HUD frame batch for PID \(expectedPID), file \(number.map(String.init) ?? "unknown") offset \(lineOffset)")
+            }
         }
+    }
+
+    public func statistics() -> HUDReaderStatistics {
+        lock.lock(); defer { lock.unlock() }
+        return HUDReaderStatistics(bytesRead: bytesRead, batchesEmitted: emitted, batchesWithFileLocation: emittedWithFile,
+                                   malformedLines: malformed, offsetDriftBytes: drift, rotations: rotations,
+                                   truncations: truncations, backlogBytes: backlog)
     }
 
     public func stopReading() {

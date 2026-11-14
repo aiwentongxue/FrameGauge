@@ -17,3 +17,12 @@
 `FrameGaugeDaemon` is embedded in the app bundle with a `Contents/Library/LaunchDaemons` plist and registered only from the explicit configuration button. `NSXPCConnection.setCodeSigningRequirement` restricts connections to the expected signed FrameGauge bundle/team. The daemon launches `/usr/bin/powermetrics` with fixed arguments, parses NUL-delimited plists, and transmits only recognized typed readings. It does not accept paths or command arguments from the app. It stops the subprocess on recording stop or XPC invalidation. The main app remains unprivileged and usable if the daemon is denied.
 
 The helper bundle ID and developer Team ID are development identifiers; update both the Xcode project configuration and the daemon signing requirement together for another team. The local development DMG is not notarized.
+
+## v0.3.3 data integrity
+
+- `SessionPipeline.swift` adds `FrameIngestQueue` (one FIFO consumer, explicit `close()`/`drain()` cut-off), `HUDBatchGate` for controlled launches and `LogMonitorRecord`.
+- `TelemetryStore` keeps `openSessions`/`closedSessions`. Ordinary writes call `requireOpen`; `finalizeSession` writes the analysis and terminal session row in one `BEGIN IMMEDIATE` transaction. A sealed session can never be reopened by a stray `saveSession`.
+- `RecordingCoordinator.stop()` is `stopping → cancel → drain → full analysis → finalize`. Analysis during recording is throttled (2 s, adaptive to 4× measured cost, max 10 s), while stop always recomputes.
+- After stop, `ingestExternalLogHealth` routes disk monitoring to `log_monitor` instead of the finished session.
+- `HUDLogProvenance` + `hud_log_sources` record log path, inode, generation, byte offset, ordinal. `HUDMetadataAuditor`/`audit-metadata` report traceability without fabricating missing positions.
+- `GameIdentity.swift` and `ProcessIdentityProbe.swift` separate stable game identity from process identity; `gameIdentity` is an optional session field for backward compatibility.

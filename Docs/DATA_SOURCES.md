@@ -34,3 +34,11 @@ On this macOS 27.3 build, `metalperftrace listen --json --pid <PID> --interval 1
 ## Data quality
 
 Every sample stores metric, value or nil, unit, wall clock and monotonic time, sample window, source, scope, estimation flag, validity and reason. Different collectors retain their own timing. “Not seen” is never encoded as `0`.
+
+## v0.3.3 additions
+
+- HUD frames now carry their own `log_file_number`, `log_file_offset` and `batch_id`, sourced from the reader's byte position. Frame CSV adds `log_path`, `batch_generation`, `offset_source` (`frame` / `batch` / `none`).
+- `hud_log_sources` stores one row per `(inode, generation)` with first offset and ordinal; rotations and truncations increment generation.
+- `log_monitor` stores post-recording CrossOver log health keyed by `monitor_run`; it is diagnostic data, not part of a completed session.
+- Game identity columns (`session_game_key`, `session_game_name`) are appended to metric and frame CSV. Windows executable, Bottle, CrossOver version and graphics backend come from `KERN_PROCARGS2`, `WINEPREFIX`, the CrossOver app bundle and `CX_GRAPHICS_BACKEND`/`lsof`; missing values stay empty.
+- `GameIdentity.key` is `wine:<bottle>:<windows exe path>` or `mac:<bundle id|path>`; it excludes PID, start time and bottle absolute path.

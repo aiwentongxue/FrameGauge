@@ -421,7 +421,7 @@ final class FrameTelemetryTests: XCTestCase {
     }
 }
 
-private actor HUDTestCollector {
+actor HUDTestCollector {
     private(set) var batches: [HUDFrameBatch] = []
     func append(_ batch: HUDFrameBatch) { batches.append(batch) }
 }

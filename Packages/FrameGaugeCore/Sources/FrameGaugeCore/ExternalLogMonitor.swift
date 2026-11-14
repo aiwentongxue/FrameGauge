@@ -13,6 +13,13 @@ public struct ExternalLogHealth: Sendable {
     public let windowSeconds: Double
     public let alert: ExternalLogAlert
 
+    public init(observedAt: Date, fileNumber: UInt64, logicalBytes: UInt64, allocatedBytes: UInt64,
+                growthBytesPerSecond: Double, volumeFreeBytes: UInt64, windowSeconds: Double, alert: ExternalLogAlert) {
+        self.observedAt = observedAt; self.fileNumber = fileNumber; self.logicalBytes = logicalBytes
+        self.allocatedBytes = allocatedBytes; self.growthBytesPerSecond = growthBytesPerSecond
+        self.volumeFreeBytes = volumeFreeBytes; self.windowSeconds = windowSeconds; self.alert = alert
+    }
+
     public func samples(sessionID: UUID, path: String) -> [MetricSample] {
         let source = "CrossOver external log filesystem metadata"
         let scope = "file \(path); inode \(fileNumber)"
