@@ -13,8 +13,13 @@ public struct RecordingStatus: Sendable {
     public let latest: [String: MetricSample]
     public let sampleCount: Int
     public let error: String?
-    public init(state: RecordingState, session: SessionRecord?, latest: [String: MetricSample], sampleCount: Int, error: String?) {
+    public let frameCount: Int
+    public let frameStatistics: FrameStatistics?
+    public let frameStatus: String
+    public init(state: RecordingState, session: SessionRecord?, latest: [String: MetricSample], sampleCount: Int, error: String?,
+                frameCount: Int = 0, frameStatistics: FrameStatistics? = nil, frameStatus: String = "逐帧来源未启用") {
         self.state = state; self.session = session; self.latest = latest; self.sampleCount = sampleCount; self.error = error
+        self.frameCount = frameCount; self.frameStatistics = frameStatistics; self.frameStatus = frameStatus
     }
 }
 
@@ -27,6 +32,15 @@ public actor RecordingCoordinator {
     private var processNetwork: ProcessNetworkCollector?
     private var tasks: [Task<Void, Never>] = []
     private var pending: [MetricSample] = []
+    private var pendingFrames: [FrameSample] = []
+    private var recentFrames: [FrameSample] = []
+    private var validator = FrameSequenceValidator()
+    private var frameCount = 0
+    private var frameStatus = "逐帧来源未启用"
+    private var longFrameThresholdMS = 33.33
+    private var verifiedLayerCount: Int?
+    private var verifiedLayerName: String?
+    private var frameStatisticsBlocked = false
     private var isFlushing = false
     private var flushWaiters: [CheckedContinuation<Void, Never>] = []
     private var latest: [String: MetricSample] = [:]
@@ -35,18 +49,37 @@ public actor RecordingCoordinator {
     private var errorMessage: String?
     private var fatalStorageError = false
     public init(store: TelemetryStore) { self.store = store }
-    public func status() -> RecordingStatus { RecordingStatus(state: state, session: session, latest: latest, sampleCount: count, error: errorMessage) }
-    public func start(target: ProcessIdentity, configuration: RecordingConfiguration) async throws {
+    public func status() -> RecordingStatus {
+        RecordingStatus(state: state, session: session, latest: latest, sampleCount: count, error: errorMessage,
+                        frameCount: frameCount,
+                        frameStatistics: !frameStatisticsBlocked && verifiedLayerCount == 1
+                            ? FrameStatisticsEngine.calculate(recentFrames.filter { $0.layerID != nil }, longThresholdMS: longFrameThresholdMS) : nil,
+                        frameStatus: frameStatus)
+    }
+    public func setLongFrameThreshold(_ milliseconds: Double) async {
+        guard milliseconds.isFinite && milliseconds > 0 else { return }
+        longFrameThresholdMS = milliseconds
+        if var record = session, state == .recording {
+            record.longFrameThresholdMS = milliseconds
+            session = record
+            try? await store.saveSession(record)
+        }
+    }
+    public func start(target: ProcessIdentity, configuration: RecordingConfiguration, expectsHUD: Bool = false) async throws {
         guard state != .recording && state != .preparing && state != .stopping && !isFlushing else { throw RecordingError.alreadyRecording }
         guard ProcessCatalog.stillRunning(target) else { throw RecordingError.targetMissing }
         state = .preparing; errorMessage = nil; fatalStorageError = false; latest = [:]; count = 0; pending = []
+        pendingFrames = []; recentFrames = []; validator = FrameSequenceValidator(); frameCount = 0
+        frameStatus = expectsHUD ? "等待 Metal HUD 逐帧数据及单图层核对" : "当前进程未通过 FrameGauge 受控启动；逐帧不可用"
+        verifiedLayerCount = nil; verifiedLayerName = nil; frameStatisticsBlocked = false
         var new = SessionRecord(target: target, configuration: configuration)
+        new.longFrameThresholdMS = longFrameThresholdMS
         do {
             try await store.saveSession(new)
             new.state = .recording; try await store.saveSession(new)
             session = new; sampler = SystemSampler(target: target); state = .recording
             lastFlush = DispatchTime.now().uptimeNanoseconds
-            if (configuration.enabled.contains(.fps) || configuration.enabled.contains(.displayIntervalMean)) && MetalPerformanceCollector.isAvailable {
+            if MetalPerformanceCollector.isAvailable {
                 let collector = MetalPerformanceCollector(pid: target.pid, onReading: { [weak self] reading in
                     Task { await self?.ingestMetal(reading) }
                 }, onError: { [weak self] issue in
@@ -127,16 +160,20 @@ public actor RecordingCoordinator {
             }
             return
         }
-        guard !fatalStorageError, !pending.isEmpty else { return }
+        guard !fatalStorageError, !pending.isEmpty || !pendingFrames.isEmpty else { return }
         isFlushing = true
-        while !pending.isEmpty && !fatalStorageError {
+        while (!pending.isEmpty || !pendingFrames.isEmpty) && !fatalStorageError {
             // Remove the batch before yielding to the store actor. Ingest can add more
             // samples during that await; they must remain queued for the next pass.
             let batch = pending
+            let frameBatch = pendingFrames
             pending.removeAll(keepingCapacity: true)
+            pendingFrames.removeAll(keepingCapacity: true)
             do {
                 try await store.append(batch)
+                try await store.appendFrames(frameBatch)
                 count += batch.count
+                frameCount += frameBatch.count
                 lastFlush = DispatchTime.now().uptimeNanoseconds
             } catch {
                 errorMessage = "Storage error: \(error.localizedDescription)"; fatalStorageError = true
@@ -159,6 +196,33 @@ public actor RecordingCoordinator {
         guard state == .recording, let session else { return }
         try await store.addMarker(EventMarker(sessionID: session.id, note: note))
     }
+    public func startScene(_ label: String) async throws -> SceneSegment? {
+        guard state == .recording, let session else { return nil }
+        let scene = SceneSegment(sessionID: session.id, label: label.isEmpty ? "自定义场景" : label)
+        try await store.saveScene(scene)
+        return scene
+    }
+    public func endScene(_ scene: SceneSegment) async throws {
+        guard state == .recording, scene.endedAt == nil else { return }
+        var ended = scene
+        ended.endedAt = Date()
+        try await store.saveScene(ended)
+    }
+    public func ingestHUD(_ batch: HUDFrameBatch, from process: ProcessIdentity) async {
+        guard state == .recording, let session, session.target.id == process.id else { return }
+        let identified = HUDFrameBatch(firstSequence: batch.firstSequence, intervalsMS: batch.intervalsMS,
+                                       gpuTimesMS: batch.gpuTimesMS, loggedAt: batch.loggedAt,
+                                       layerID: batch.layerID ?? (!frameStatisticsBlocked && verifiedLayerCount == 1 ? verifiedLayerName : nil))
+        let frames = validator.validate(batch: identified, sessionID: session.id, process: process)
+        guard !frames.isEmpty else { return }
+        pendingFrames.append(contentsOf: frames)
+        recentFrames.append(contentsOf: frames)
+        if recentFrames.count > 1200 { recentFrames.removeFirst(recentFrames.count - 1200) }
+        frameStatus = frameStatisticsBlocked ? "图层身份变化或存在多图层；逐帧统计不可用" :
+            verifiedLayerCount == 1 ? "Metal HUD 逐帧；单一图层已核对" : "Metal HUD 逐帧已记录；图层身份待核对，统计不可用"
+        let now = DispatchTime.now().uptimeNanoseconds
+        if pendingFrames.count >= 100 || now - lastFlush >= 1_000_000_000 { await flush() }
+    }
     public func ingestPower(_ readings: [PowerMetricReading]) async {
         guard state == .recording, let session, session.configuration.privilegedEnabled else { return }
         let samples = readings.filter { session.configuration.enabled.contains($0.metric) }.map { reading in
@@ -170,6 +234,24 @@ public actor RecordingCoordinator {
     }
     public func ingestMetal(_ reading: MetalWindowReading) async {
         guard state == .recording, let session else { return }
+        if reading.layerCount != 1 || (verifiedLayerName != nil && verifiedLayerName != reading.layer) {
+            frameStatisticsBlocked = true
+            if var record = self.session {
+                record.frameStatisticsUnavailableReason = "多图层或图层身份变化；HUD 日志无法可靠归属主图层"
+                self.session = record
+                try? await store.saveSession(record)
+            }
+        } else if !frameStatisticsBlocked, var record = self.session, record.verifiedFrameLayer == nil {
+            record.verifiedFrameLayer = reading.layer
+            self.session = record
+            try? await store.saveSession(record)
+        }
+        verifiedLayerCount = reading.layerCount
+        verifiedLayerName = reading.layerCount == 1 ? reading.layer : nil
+        if !recentFrames.isEmpty {
+            frameStatus = frameStatisticsBlocked ? "多图层或图层身份变化；逐帧统计不可用" :
+                reading.layerCount == 1 ? "Metal HUD 逐帧；单一图层已核对" : "多图层，HUD 日志未给出图层身份；逐帧统计不可用"
+        }
         var samples: [MetricSample] = []
         let scope = "PID \(reading.pid), \(reading.layer)"
         if session.configuration.enabled.contains(.fps) {

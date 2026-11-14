@@ -25,18 +25,29 @@ public enum StatisticsEngine {
 
 public enum SessionExporter {
     private static func escape(_ text: String) -> String { "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
-    public static func csv(_ snapshot: SessionSnapshot) -> String {
-        var rows = ["session_id,sample_id,metric,value,unit,wall_time,monotonic_ns,window_seconds,source,scope,boundary,estimated,validity,reason"]
+    public static let metricCSVHeader = "session_id,sample_id,metric,value,unit,wall_time,monotonic_ns,window_seconds,source,scope,boundary,estimated,validity,reason\n"
+    public static func metricCSVRow(_ s: MetricSample) -> String {
         let iso = ISO8601DateFormatter()
-        for s in snapshot.samples {
-            let fields: [String] = [s.sessionID.uuidString, s.id.uuidString, s.metric.rawValue,
-                                    s.value.map { String($0) } ?? "", s.unit,
-                                    iso.string(from: s.wallTime), String(describing: s.monotonicNanoseconds),
-                                    String(s.windowSeconds), s.source, s.scope, s.boundary ?? "",
-                                    String(s.estimated), s.validity.rawValue, s.reason ?? ""]
-            rows.append(fields.map { escape($0) }.joined(separator: ","))
-        }
-        return rows.joined(separator: "\n") + "\n"
+        let fields: [String] = [s.sessionID.uuidString, s.id.uuidString, s.metric.rawValue,
+                                s.value.map { String($0) } ?? "", s.unit,
+                                iso.string(from: s.wallTime), String(describing: s.monotonicNanoseconds),
+                                String(s.windowSeconds), s.source, s.scope, s.boundary ?? "",
+                                String(s.estimated), s.validity.rawValue, s.reason ?? ""]
+        return fields.map(escape).joined(separator: ",") + "\n"
+    }
+    public static let frameCSVHeader = "session_id,frame_id,source,process_pid,process_start_us,layer,epoch,sequence,present_interval_ms,gpu_time_ms,log_batch_time,frame_wall_time,time_precision,frame_kind,validity,reason\n"
+    public static func frameCSVRow(_ frame: FrameSample) -> String {
+        let iso = ISO8601DateFormatter()
+        let fields = [frame.sessionID.uuidString, frame.id.uuidString, frame.sourceID,
+                      String(frame.process.pid), String(frame.process.startMicroseconds),
+                      frame.layerID ?? "", String(frame.epoch), String(frame.sequence),
+                      frame.presentIntervalMS.map { String($0) } ?? "", frame.gpuTimeMS.map { String($0) } ?? "",
+                      iso.string(from: frame.logBatchTime), frame.frameWallTime.map(iso.string) ?? "", frame.precision.rawValue,
+                      frame.kind.rawValue, frame.validity.rawValue, frame.reason ?? ""]
+        return fields.map(escape).joined(separator: ",") + "\n"
+    }
+    public static func csv(_ snapshot: SessionSnapshot) -> String {
+        metricCSVHeader + snapshot.samples.map(metricCSVRow).joined()
     }
     public static func json(_ snapshot: SessionSnapshot) throws -> Data {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

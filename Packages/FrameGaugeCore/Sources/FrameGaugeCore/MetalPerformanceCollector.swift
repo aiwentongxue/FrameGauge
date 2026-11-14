@@ -8,6 +8,7 @@ public struct MetalWindowReading: Sendable {
     public let windowSeconds: Double
     public let wallTime: Date
     public let layer: String
+    public let layerCount: Int
 }
 
 public enum MetalPerformanceParser {
@@ -16,6 +17,7 @@ public enum MetalPerformanceParser {
               (root["PID"] as? NSNumber)?.int32Value == expectedPID,
               let layers = root["Layers"] as? [[String: Any]] else { return nil }
         var best: MetalWindowReading?
+        var validLayerCount = 0
         for layer in layers {
             guard let stats = layer["Performance Stats"] as? [String: Any],
                   let glass = stats["Frame-On-Glass Interval Stats"] as? [String: Any],
@@ -24,13 +26,17 @@ public enum MetalPerformanceParser {
                   mean.isFinite, mean > 0 else { continue }
             let active = (stats["Time Active (sec)"] as? NSNumber)?.doubleValue ?? 1
             guard active.isFinite && active > 0 else { continue }
+            validLayerCount += 1
             let timestamp = (root["Timestamp"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970
             let name = ((layer["Configuration"] as? [String: Any])?["Name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Metal layer"
             let reading = MetalWindowReading(pid: expectedPID, fps: 1000 / mean, meanDisplayIntervalMS: mean,
-                                             frameCount: count, windowSeconds: active, wallTime: Date(timeIntervalSince1970: timestamp), layer: name)
+                                             frameCount: count, windowSeconds: active, wallTime: Date(timeIntervalSince1970: timestamp), layer: name, layerCount: 0)
             if best == nil || count > best!.frameCount { best = reading }
         }
-        return best
+        guard let best else { return nil }
+        return MetalWindowReading(pid: best.pid, fps: best.fps, meanDisplayIntervalMS: best.meanDisplayIntervalMS,
+                                  frameCount: best.frameCount, windowSeconds: best.windowSeconds, wallTime: best.wallTime,
+                                  layer: best.layer, layerCount: validLayerCount)
     }
 }
 

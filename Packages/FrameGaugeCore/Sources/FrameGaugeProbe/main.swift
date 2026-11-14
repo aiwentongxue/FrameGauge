@@ -2,6 +2,39 @@ import Foundation
 import FrameGaugeCore
 
 let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.first == "record-hud" {
+    guard arguments.count >= 3 else { fputs("Usage: FrameGaugeProbe record-hud APP.app SECONDS\n", stderr); exit(2) }
+    let appURL = URL(fileURLWithPath: arguments[1]).standardizedFileURL
+    let seconds = Double(arguments[2]) ?? 10
+    let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    do {
+        let store = try TelemetryStore(url: folder.appendingPathComponent("recording.sqlite"))
+        let coordinator = RecordingCoordinator(store: store)
+        let launcher = HUDProcessLauncher()
+        let targetState = HUDTargetState()
+        let target = try launcher.launch(appURL: appURL, onBatch: { batch in
+            Task {
+                if let identity = await targetState.identity {
+                    await coordinator.ingestHUD(batch, from: identity)
+                }
+            }
+        }, onIssue: { issue in
+            Task { await coordinator.recordCollectorIssue(issue, source: "Metal Performance HUD") }
+        })
+        await targetState.set(target)
+        try await coordinator.start(target: target, configuration: RecordingConfiguration(), expectsHUD: true)
+        try await Task.sleep(for: .seconds(seconds))
+        launcher.stopReading()
+        try await Task.sleep(for: .milliseconds(200))
+        await coordinator.stop(reason: "HUD probe duration reached")
+        guard let id = await coordinator.status().session?.id else { exit(2) }
+        let snapshot = try await store.snapshot(id: id)
+        try await store.exportFramesCSV(id: id, to: folder.appendingPathComponent("frames.csv"))
+        try await store.exportSessionJSON(id: id, to: folder.appendingPathComponent("recording.json"))
+        print("HUD frames: \(snapshot.frames.count); metric samples: \(snapshot.samples.count); target PID: \(target.pid)")
+    } catch { fputs("HUD record failed: \(error)\n", stderr); exit(2) }
+    exit(0)
+}
 if arguments.first == "export" {
     guard arguments.count > 1 else { fputs("Usage: FrameGaugeProbe export RECORDING.sqlite\n", stderr); exit(2) }
     let database = URL(fileURLWithPath: arguments[1]).standardizedFileURL
@@ -15,6 +48,11 @@ if arguments.first == "export" {
         print("exported \(snapshot.samples.count) samples and \(snapshot.issues.count) collector issues")
     } catch { fputs("Export failed: \(error)\n", stderr); exit(2) }
     exit(0)
+}
+
+actor HUDTargetState {
+    private(set) var identity: ProcessIdentity?
+    func set(_ value: ProcessIdentity) { identity = value }
 }
 let recording = arguments.first == "record" || arguments.first == "record-full"
 let pid = (recording ? arguments.dropFirst().first : arguments.first).flatMap(Int32.init) ?? ProcessInfo.processInfo.processIdentifier

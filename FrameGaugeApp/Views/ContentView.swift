@@ -13,6 +13,15 @@ struct ContentView: View {
         .alert("FrameGauge", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("确定") { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
+        .confirmationDialog("受控启动并采集 Metal HUD", isPresented: Binding(
+            get: { model.hudLaunchCandidate != nil },
+            set: { if !$0 { model.hudLaunchCandidate = nil } }
+        )) {
+            Button("启动并开始录制") { Task { await model.confirmHUDLaunch() } }
+            Button("取消", role: .cancel) { model.hudLaunchCandidate = nil }
+        } message: {
+            Text("将为 \(model.hudLaunchCandidate?.lastPathComponent ?? "所选 App") 设置 MTL_HUD_ENABLED=1 和 MTL_HUD_LOG_ENABLED=1，并读取其 Metal HUD 日志。停止录制后 App 会继续运行。")
+        }
     }
 }
 
@@ -41,6 +50,7 @@ private struct DashboardView: View {
                     Button("刷新") { model.refreshProcesses() }
                     TextField("手动 PID", text: $model.manualPID).frame(width: 95)
                     Button("选择 PID") { model.chooseManualPID() }.disabled(model.status.state == .recording)
+                    Button("受控启动 App…") { model.chooseAppForHUD() }.disabled(model.status.state == .recording)
                 }.padding(8)
             }
             if let target = model.selected {
@@ -60,6 +70,37 @@ private struct DashboardView: View {
                 Spacer()
                 TextField("事件标记", text: $marker).frame(width: 180)
                 Button("添加标记") { Task { await model.addMarker(marker); marker = "" } }.disabled(model.status.state != .recording)
+            }
+            GroupBox("逐帧 Present Interval · Metal HUD") {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(model.status.frameStatus).font(.caption).foregroundStyle(.secondary)
+                    if let statistics = model.status.frameStatistics {
+                        Text("来源：\(statistics.sourceID) · PID \(statistics.process.pid) · 图层 \(statistics.layerID ?? "未识别") · 批次 \(statistics.firstBatchTime.formatted(date: .omitted, time: .standard))–\(statistics.lastBatchTime.formatted(date: .omitted, time: .standard)) · \(statistics.precision.rawValue) · 有效帧")
+                            .font(.caption2).foregroundStyle(.secondary)
+                        HStack(spacing: 18) {
+                            Text("平均 \(statistics.averageFPS.map { String(format: "%.1f", $0) } ?? "—") FPS")
+                            Text("1% Low \(statistics.onePercentLowFPS.map { String(format: "%.1f", $0) } ?? "—")")
+                            Text("0.1% Low \(statistics.pointOnePercentLowFPS.map { String(format: "%.1f", $0) } ?? "—")")
+                            Text("有效 \(statistics.validCount) 帧")
+                            Text("覆盖率 \(statistics.coverage.map { String(format: "%.1f%%", 100 * $0) } ?? "—")")
+                        }.monospacedDigit()
+                        if statistics.onePercentLowLowSample || statistics.pointOnePercentLowLowSample {
+                            Text("尾部样本少于 10 帧，Low FPS 样本量较低").font(.caption).foregroundStyle(.orange)
+                        }
+                    }
+                    HStack {
+                        Text("连续长帧阈值")
+                        TextField("ms", value: $model.longFrameThresholdMS, format: .number.precision(.fractionLength(2))).frame(width: 65)
+                            .onChange(of: model.longFrameThresholdMS) { _, _ in model.updateLongFrameThreshold() }
+                        Text("ms").foregroundStyle(.secondary)
+                        TextField("场景名称", text: $model.sceneLabel).frame(width: 160)
+                        Button(model.activeScene == nil ? "开始场景" : "结束场景") { Task { await model.toggleScene() } }
+                            .disabled(model.status.state != .recording)
+                        if let scene = model.activeScene { Text("当前：\(scene.label)").font(.caption) }
+                    }
+                    Text("逐帧日志只有批次时间，场景边界批次不参与分段统计；窗口 FPS 单独保存。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
                 ForEach([MetricID.systemCPU, .processCPU, .systemMemoryUsed, .processMemory, .gpuUtilization, .cpuPower, .gpuPower, .fps], id: \.self) { metric in
@@ -218,19 +259,26 @@ private struct ConfigurationView: View {
 
 private struct HistoryView: View {
     @EnvironmentObject var model: AppModel
+    @State private var selectedHistoryID: UUID?
     var body: some View {
         HStack(spacing: 15) {
             VStack(alignment: .leading) {
                 HStack { Text("历史记录").font(.title.bold()); Spacer(); Button("刷新") { Task { await model.loadHistory() } } }
-                List(model.sessions) { session in
+                List(model.sessions, selection: $selectedHistoryID) { session in
                     Button {
+                        selectedHistoryID = session.id
                         Task { await model.openSession(session) }
                     } label: {
                         VStack(alignment: .leading) {
                             Text(session.target.name).font(.headline)
                             Text("\(session.startedAt.formatted()) · \(session.state.rawValue)").font(.caption).foregroundStyle(.secondary)
                         }
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).tag(session.id)
+                }
+                .onChange(of: selectedHistoryID) { _, id in
+                    if let session = model.sessions.first(where: { $0.id == id }) {
+                        Task { await model.openSession(session) }
+                    }
                 }
             }.frame(width: 300)
             Divider()
@@ -243,9 +291,37 @@ private struct HistoryView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Text("测试条件：\(snapshot.session.configuration.notes)").font(.caption)
                     Text("时长：\(Int((snapshot.session.endedAt ?? Date()).timeIntervalSince(snapshot.session.startedAt))) 秒 · 样本：\(snapshot.samples.count) · 标记：\(snapshot.markers.count) · 采集错误：\(snapshot.issues.count)")
+                    Text("逐帧记录：\(snapshot.frames.count) · Metal HUD 日志批次精度 · 来源与窗口 FPS 分开")
+                        .font(.caption).foregroundStyle(.secondary)
+                    let verifiedFrames = snapshot.session.frameStatisticsUnavailableReason == nil
+                        ? snapshot.frames.filter { $0.layerID == snapshot.session.verifiedFrameLayer }
+                        : []
+                    if let frameStats = FrameStatisticsEngine.calculateAll(verifiedFrames, longThresholdMS: snapshot.session.longFrameThresholdMS ?? 33.33).first {
+                        Text("来源：\(frameStats.sourceID) · PID \(frameStats.process.pid) · 图层 \(frameStats.layerID ?? "未识别") · 批次 \(frameStats.firstBatchTime.formatted())–\(frameStats.lastBatchTime.formatted()) · \(frameStats.precision.rawValue) · 有效帧")
+                            .font(.caption2).foregroundStyle(.secondary)
+                        Text("平均 \(frameStats.averageFPS.map { String(format: "%.2f", $0) } ?? "—") FPS · 1% Low \(frameStats.onePercentLowFPS.map { String(format: "%.2f", $0) } ?? "—") · 0.1% Low \(frameStats.pointOnePercentLowFPS.map { String(format: "%.2f", $0) } ?? "—")")
+                        Text("有效 \(frameStats.validCount) / 缺口 \(frameStats.missingSequenceCount) · 覆盖率 \(frameStats.coverage.map { String(format: "%.1f%%", 100 * $0) } ?? "—") · P50/P95/P99 \(frameStats.p50MS.map { String(format: "%.2f", $0) } ?? "—") / \(frameStats.p95MS.map { String(format: "%.2f", $0) } ?? "—") / \(frameStats.p99MS.map { String(format: "%.2f", $0) } ?? "—") ms")
+                            .font(.caption)
+                        Text("帧时间标准差 \(frameStats.standardDeviationMS.map { String(format: "%.2f", $0) } ?? "—") ms · GPU 平均 \(frameStats.meanGPUTimeMS.map { String(format: "%.2f", $0) } ?? "—") ms · 连续长帧最多 \(frameStats.maximumConsecutiveLongFrames)")
+                            .font(.caption)
+                        if frameStats.onePercentLowLowSample || frameStats.pointOnePercentLowLowSample {
+                            Text("Low FPS 尾部少于 10 帧，低样本量").font(.caption).foregroundStyle(.orange)
+                        }
+                    } else {
+                        Text("逐帧统计不可用：\(snapshot.session.frameStatisticsUnavailableReason ?? "没有经过单图层核对的帧")。已运行的 App 保留窗口 FPS。")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
+                    ForEach(snapshot.scenes) { scene in
+                        Text("场景 \(scene.label)：\(scene.endedAt == nil ? "未结束" : "仅有日志批次时间，无法可靠分配边界帧")")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if let reason = snapshot.session.stopReason { Text("结束原因：\(reason)").font(.caption) }
                     ForEach(snapshot.issues) { issue in Text("\(issue.source)：\(issue.message)").font(.caption).foregroundStyle(.orange) }
-                    HStack { Button("导出 CSV") { model.export("csv") }; Button("导出 JSON") { model.export("json") } }
+                    HStack {
+                        Button("导出指标 CSV") { model.export("csv") }
+                        Button("导出逐帧 CSV") { model.export("frames.csv") }
+                        Button("导出 JSON") { model.export("json") }
+                    }
                     Table(StatisticsEngine.calculate(snapshot.samples)) {
                         TableColumn("指标") { Text($0.metric.title) }
                         TableColumn("来源") { Text($0.source).lineLimit(1) }

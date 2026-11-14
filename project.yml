@@ -42,11 +42,37 @@ targets:
         PRODUCT_NAME: FrameGaugeDaemon
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Automatic
+  FrameGaugeUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - FrameGaugeUITests
+    dependencies:
+      - target: FrameGauge
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iven.framegauge.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+  FrameGaugeFrameFixture:
+    type: application
+    platform: macOS
+    sources:
+      - FrameGaugeFixture
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iven.framegauge.fixture
+        PRODUCT_NAME: FrameGaugeFrameFixture
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
 schemes:
   FrameGauge:
     build:
       targets:
         FrameGauge: all
         FrameGaugeDaemon: all
+    test:
+      targets:
+        - FrameGaugeUITests
     run:
       config: Debug

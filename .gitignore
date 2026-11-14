@@ -2,6 +2,7 @@
 .build/
 DerivedData/
 build/
+outputs/
 *.xcuserstate
 xcuserdata/
 *.dmg

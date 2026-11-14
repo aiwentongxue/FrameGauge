@@ -197,9 +197,14 @@ public struct SessionRecord: Codable, Sendable, Identifiable {
     public let display: String
     public let configuration: RecordingConfiguration
     public var stopReason: String?
+    public var verifiedFrameLayer: String?
+    public var frameStatisticsUnavailableReason: String?
+    public var longFrameThresholdMS: Double?
     public init(id: UUID = UUID(), target: ProcessIdentity, configuration: RecordingConfiguration, system: String = HardwareProfile.system, chip: String = HardwareProfile.chip, memoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory, display: String = HardwareProfile.display) {
         self.id = id; self.target = target; self.startedAt = Date(); self.endedAt = nil; self.state = .preparing
-        self.system = system; self.chip = chip; self.memoryBytes = memoryBytes; self.display = display; self.configuration = configuration; self.stopReason = nil
+        self.system = system; self.chip = chip; self.memoryBytes = memoryBytes; self.display = display; self.configuration = configuration
+        self.stopReason = nil; self.verifiedFrameLayer = nil; self.frameStatisticsUnavailableReason = nil
+        self.longFrameThresholdMS = nil
     }
 }
 
@@ -244,4 +249,12 @@ public struct SessionSnapshot: Codable, Sendable {
     public let samples: [MetricSample]
     public let markers: [EventMarker]
     public let issues: [CollectorIssue]
+    public let frames: [FrameSample]
+    public let scenes: [SceneSegment]
+    public let frameStatisticsMethod: String
+    public init(session: SessionRecord, samples: [MetricSample], markers: [EventMarker], issues: [CollectorIssue], frames: [FrameSample] = [], scenes: [SceneSegment] = []) {
+        self.session = session; self.samples = samples; self.markers = markers; self.issues = issues
+        self.frames = frames; self.scenes = scenes
+        self.frameStatisticsMethod = "v3: average FPS = 1000*N/sum(valid present intervals ms); lows = 1000/mean(slowest ceil(p*N) intervals), p=0.01 or 0.001; percentiles=nearest-rank; batch-only timestamps"
+    }
 }

@@ -21,15 +21,26 @@ final class AppModel: ObservableObject {
     @Published var shortcutError: String?
     @Published var privilegedApproved = false
     @Published var privilegedMessage: String?
+    @Published var hudLaunchCandidate: URL?
+    @Published var sceneLabel = ""
+    @Published var activeScene: SceneSegment?
+    @Published var longFrameThresholdMS: Double = 33.33
     private var store: TelemetryStore?
     private var recorder: RecordingCoordinator?
     private var timer: Timer?
     private let hotkey = GlobalHotkey()
     private let privileged = PrivilegedMetricsController()
+    private let hudLauncher = HUDProcessLauncher()
+    private var hudIdentity: ProcessIdentity?
     private var powerTimer: Timer?
     init() {
+        let refresh = CGDisplayCopyDisplayMode(CGMainDisplayID())?.refreshRate ?? 0
+        longFrameThresholdMS = 2_000 / (refresh > 0 ? refresh : 60)
         do {
-            let newStore = try TelemetryStore(url: TelemetryStore.defaultURL())
+            let databaseURL = ProcessInfo.processInfo.environment["FRAMEGAUGE_TEST_DATA_DIR"].map {
+                URL(fileURLWithPath: $0, isDirectory: true).appendingPathComponent("telemetry.sqlite")
+            } ?? TelemetryStore.defaultURL()
+            let newStore = try TelemetryStore(url: databaseURL)
             store = newStore; recorder = RecordingCoordinator(store: newStore)
         } catch { errorMessage = "无法打开录制数据库：\(error.localizedDescription)" }
         if let saved = UserDefaults.standard.data(forKey: "recordingConfiguration"), let decoded = try? JSONDecoder().decode(RecordingConfiguration.self, from: saved) { configuration = decoded }
@@ -66,12 +77,16 @@ final class AppModel: ObservableObject {
     func toggleRecording() async {
         if status.state == .recording {
             powerTimer?.invalidate(); powerTimer = nil; privileged.stop()
+            hudLauncher.stopReading()
+            hudIdentity = nil
+            if let scene = activeScene { try? await recorder?.endScene(scene); activeScene = nil }
             await recorder?.stop(); await refreshStatus(); await loadHistory(); return
         }
         guard let selected else { errorMessage = "请先选择游戏进程"; return }
         guard let recorder else { return }
         do {
             saveConfiguration()
+            await recorder.setLongFrameThreshold(longFrameThresholdMS)
             try await recorder.start(target: selected, configuration: configuration)
             await refreshStatus()
             if configuration.privilegedEnabled {
@@ -90,6 +105,59 @@ final class AppModel: ObservableObject {
             }
         } catch { errorMessage = error.localizedDescription }
     }
+    func chooseAppForHUD() {
+        guard status.state != .recording else { return }
+        let panel = NSOpenPanel()
+        panel.prompt = "选择 App"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard url.pathExtension.lowercased() == "app", Bundle(url: url) != nil else {
+            errorMessage = "请选择 macOS App 包"; return
+        }
+        if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL }) {
+            errorMessage = "此 App 已运行。请在游戏内正常退出后重试受控启动；当前进程仍可使用窗口 FPS。"; return
+        }
+        hudLaunchCandidate = url
+    }
+    func confirmHUDLaunch() async {
+        guard let url = hudLaunchCandidate, let recorder else { return }
+        hudLaunchCandidate = nil
+        do {
+            saveConfiguration()
+            let identity = try hudLauncher.launch(appURL: url, onBatch: { [weak self] batch in
+                Task { @MainActor [weak self] in
+                    guard let self, let identity = self.hudIdentity else { return }
+                    await self.recorder?.ingestHUD(batch, from: identity)
+                }
+            }, onIssue: { [weak self] issue in
+                Task { @MainActor [weak self] in
+                    await self?.recorder?.recordCollectorIssue(issue, source: "Metal Performance HUD")
+                }
+            })
+            hudIdentity = identity
+            selected = identity
+            await recorder.setLongFrameThreshold(longFrameThresholdMS)
+            try await recorder.start(target: identity, configuration: configuration, expectsHUD: true)
+            await refreshStatus()
+        } catch {
+            hudLauncher.stopReading()
+            hudIdentity = nil
+            errorMessage = "受控启动失败：\(error.localizedDescription)"
+        }
+    }
+    func toggleScene() async {
+        guard let recorder else { return }
+        do {
+            if let scene = activeScene { try await recorder.endScene(scene); activeScene = nil }
+            else { activeScene = try await recorder.startScene(sceneLabel); sceneLabel = "" }
+        } catch { errorMessage = error.localizedDescription }
+    }
+    func updateLongFrameThreshold() {
+        guard longFrameThresholdMS.isFinite && longFrameThresholdMS > 0 else { return }
+        Task { await recorder?.setLongFrameThreshold(longFrameThresholdMS) }
+    }
     func addMarker(_ note: String) async {
         do { try await recorder?.addMarker(note.isEmpty ? "事件" : note) }
         catch { errorMessage = error.localizedDescription }
@@ -100,6 +168,7 @@ final class AppModel: ObservableObject {
             status = await recorder.status()
             if old == .recording && status.state != .recording {
                 powerTimer?.invalidate(); powerTimer = nil; privileged.stop()
+                hudLauncher.stopReading()
                 await loadHistory()
             }
         }
@@ -115,13 +184,14 @@ final class AppModel: ObservableObject {
         catch { errorMessage = error.localizedDescription }
     }
     func export(_ kind: String) {
-        guard let snapshot = historySnapshot else { return }
+        guard let snapshot = historySnapshot, let store else { return }
         let panel = NSSavePanel(); panel.nameFieldStringValue = "FrameGauge-\(snapshot.session.id.uuidString).\(kind)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task.detached { [weak self] in
             do {
-                if kind == "csv" { try SessionExporter.csv(snapshot).write(to: url, atomically: true, encoding: .utf8) }
-                else { try SessionExporter.json(snapshot).write(to: url, options: .atomic) }
+                if kind == "csv" { try await store.exportSamplesCSV(id: snapshot.session.id, to: url) }
+                else if kind == "frames.csv" { try await store.exportFramesCSV(id: snapshot.session.id, to: url) }
+                else { try await store.exportSessionJSON(id: snapshot.session.id, to: url) }
             } catch { await MainActor.run { self?.errorMessage = error.localizedDescription } }
         }
     }
