@@ -226,7 +226,7 @@ public actor TelemetryStore {
         let statement = try prepare("SELECT version,payload FROM frame_analysis WHERE session_id=?")
         defer { sqlite3_finalize(statement) }
         bind(id.uuidString, at: 1, to: statement)
-        if sqlite3_step(statement) == SQLITE_ROW, sqlite3_column_int(statement, 0) == 2 {
+        if sqlite3_step(statement) == SQLITE_ROW, sqlite3_column_int(statement, 0) == 3 {
             return try decode(FrameAnalysisResult.self, from: payload(statement, column: 1))
         }
         return try snapshot(id: id).frameAnalysis

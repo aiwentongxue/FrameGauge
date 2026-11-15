@@ -205,7 +205,10 @@ final class AppModel: ObservableObject {
             hudIdentity = nil
             if let scene = activeScene { try? await recorder?.endScene(scene); activeScene = nil }
             await recorder?.stop()
-            await refreshStatus(); await loadHistory(); resetHUDQueue(); return
+            await refreshStatus(); await loadHistory(); resetHUDQueue()
+            lastHUDLogScan = .distantPast
+            refreshSuggestedHUDLog()
+            return
         }
         guard let selected else { errorMessage = "请先选择游戏进程"; return }
         guard ProcessCatalog.stillRunning(selected) else {

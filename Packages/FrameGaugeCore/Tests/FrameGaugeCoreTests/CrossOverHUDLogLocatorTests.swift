@@ -30,6 +30,13 @@ final class CrossOverHUDLogLocatorTests: XCTestCase {
         XCTAssertEqual(found?.lastPathComponent, "zzz 2.cxlog")
     }
 
+    func testFindsLogWithOneFreshHUDLine() throws {
+        let url = directory.appendingPathComponent("zzz.cxlog")
+        try logLine(pid: 42).write(to: url, atomically: true, encoding: .utf8)
+        let found = CrossOverHUDLogLocator.activeLog(for: target(pid: 42), directory: directory, maxAge: 600)
+        XCTAssertEqual(found?.lastPathComponent, "zzz.cxlog")
+    }
+
     func testIgnoresLogsForAnotherPID() throws {
         let url = directory.appendingPathComponent("yuanshen.cxlog")
         try ([logLine(pid: 7), logLine(pid: 7, thread: 11)].joined(separator: "\n")).write(to: url, atomically: true, encoding: .utf8)

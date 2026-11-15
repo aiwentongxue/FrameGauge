@@ -62,6 +62,29 @@ final class FrameTelemetryTests: XCTestCase {
         XCTAssertEqual(analysis.exclusions["不足两个连续批次或 60 帧"], 120)
     }
 
+    func testSubSixtyFPSBatchesRemainOneTrustedSegmentAcrossSmallSeams() {
+        var session = SessionRecord(target: process, configuration: RecordingConfiguration(enabled: []))
+        session.verifiedFrameLayer = "main"
+        var validator = FrameSequenceValidator()
+        let batches: [(Int64, Int)] = [(0, 57), (59, 58), (117, 58), (175, 55), (232, 57)]
+        var frames: [FrameSample] = []
+        for (index, item) in batches.enumerated() {
+            frames += validator.validate(batch: HUDFrameBatch(firstSequence: item.0,
+                                                               intervalsMS: Array(repeating: 17.54, count: item.1),
+                                                               gpuTimesMS: Array(repeating: 10, count: item.1),
+                                                               layerID: "main", fileOffset: UInt64(index * 100),
+                                                               fileNumber: 1, ordinal: Int64(index + 1)),
+                                          sessionID: session.id, process: process)
+        }
+        let analysis = FrameAnalyzer.analyze(session: session, frames: frames)
+        XCTAssertEqual(analysis.totalFrames, 285)
+        XCTAssertEqual(analysis.eligibleFrames, 285)
+        XCTAssertEqual(analysis.level, .completeFrames)
+        XCTAssertEqual(analysis.fullStatistics?.validCount, 285)
+        XCTAssertEqual(analysis.segments.count, 1)
+        XCTAssertEqual(analysis.segments.first?.batchCount, 5)
+    }
+
     func testLogFileReplacementCutsAContinuousFrameNumberStream() {
         var session = SessionRecord(target: process, configuration: RecordingConfiguration(enabled: []))
         session.verifiedFrameLayer = "main"

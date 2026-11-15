@@ -64,9 +64,12 @@ public enum CrossOverHUDLogLocator {
                       pid == target.pid else { continue }
                 matches += 1
             }
-            // One HUD line can hold a whole second of frames; two lines are a
-            // stronger sign that the log is live than a single historical hit.
+            // Two HUD lines prove a live stream. A single line is enough when
+            // the file itself was modified seconds ago: CrossOver can leave
+            // several megabytes of Wine output between HUD lines, so a 2 MiB
+            // tail may contain only the newest second.
             if matches >= 2 { return url }
+            if matches == 1, now.timeIntervalSince(modified) <= 5 { return url }
         }
         return nil
     }

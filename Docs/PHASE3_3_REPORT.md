@@ -1,6 +1,6 @@
 # FrameGauge v0.3.3 阶段报告：数据完整性与稳定性修复
 
-日期：2026-11-15。版本：0.3.3 (36)。首次打包为 33；33 在开启管理员采集时点击开始录制会因 XPC 错误回调的 MainActor 断言闪退，34 修复该问题并补充了实际开始/停止录制验证；35 修复进程重选、身份卡外框和 CrossOver HUD 日志未自动附加三个回归问题；36 补充“日志已删除但仍被进程写入”的识别与诊断。分支：`fix/v0.3.3-data-integrity`，基线提交 `ceb7c33`，标签 `backup/v0.3.2-pre-0.3.3`。
+日期：2026-11-15。版本：0.3.3 (37)。首次打包为 33；33 在开启管理员采集时点击开始录制会因 XPC 错误回调的 MainActor 断言闪退，34 修复该问题并补充了实际开始/停止录制验证；35 修复进程重选、身份卡外框和 CrossOver HUD 日志未自动附加三个回归问题；36 补充“日志已删除但仍被进程写入”的识别与诊断；37 修复低帧率 HUD 批次被错误切断导致 0 有效帧的问题，并让旧会话按新规则重分析。分支：`fix/v0.3.3-data-integrity`，基线提交 `ceb7c33`，标签 `backup/v0.3.2-pre-0.3.3`。
 
 ## 摘要
 
@@ -61,8 +61,8 @@ YuanShen · A:\Genshin Impact Game\YuanShen.exe · Bottle yuanshen · d3dmetal �
 ### 7. 构建与签名
 
 - Debug 构建通过；Release 由 `Scripts/package-local.sh` 构建、签名并打包。
-- DMG：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg`，6.0 MB，SHA-256 `1ba2efc98147b264bc1030c81f7d72d824385084a7f8a70bc9602d799cb83724`。
-- 挂载核验：`com.iven.framegauge`、Team `HP5WBFL9G3`、Apple Development 签名、`codesign --verify --strict --deep` 通过；主程序、daemon、HUD Relay 均为 arm64；`CFBundleShortVersionString=0.3.3`、`CFBundleVersion=36`；LaunchDaemons plist 存在。
+- DMG：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg`，6.0 MB，SHA-256 `552db8e6030e2777f3b205f1798f8c80dfec7e65ea00fa697f39c3d63aa621e1`。
+- 挂载核验：`com.iven.framegauge`、Team `HP5WBFL9G3`、Apple Development 签名、`codesign --verify --strict --deep` 通过；主程序、daemon、HUD Relay 均为 arm64；`CFBundleShortVersionString=0.3.3`、`CFBundleVersion=37`；LaunchDaemons plist 存在。
 - 未公证，标注为开发签名版本。
 
 ## 未解决 / 未验证
@@ -97,10 +97,27 @@ build 35 实机截图中，15:38 会话仍是 13 秒、1,050 样本、0 帧，�
 
 验证：核心测试 65/65；打包版选中一个持有已删除 `.cxlog` 的测试进程，界面准确显示 `framegauge-unlinked-test.cxlog`，而非其他进程的日志。该场景无法在会话中途补救：本次 15:38 真实会话已经 0 帧，FrameGauge 不会伪造数据；重启游戏生成新的 `.cxlog` 后，build 35 起已有的自动附加会正常工作。
 
+## 构建 37 · 低帧率 HUD 分段与旧会话重分析
+
+build 36 的 15:54 实机已经成功附加日志：会话记录 285 帧、5 个 HUD 批次，`zzz.cxlog` 含 124 条 PID 9917 的 `metal-HUD:` 行。但历史仍显示 `0/285` 有效，原因在分析规则，不在日志：
+
+- 《绝区零》约 57 FPS，每个一秒 HUD 批次实际只有 55–58 帧；
+- 批次交界处常有 1–5 帧序号空缺，旧规则在交界处切开连续段；
+- 每段不足 60 帧，最终全部归入“不足两个连续批次或 60 帧”。
+- 该会话另有 114 帧图层与验证图层不同、6 帧序号冲突、55 帧属于被切开的短段；这些不能计入可信统计。
+
+修复：批次交界允许最多 5 帧的**向前**序号空隙，仍把两个连续批次接成同一段；序号回退/重置、批次序号不连续、日志文件切换、偏移不递增仍立即截断。分析结果版本升为 3，打开旧会话时用新规则重算，不修改原始帧。
+
+真实 15:54 会话重算结果：可信分段 1 个、有效 **110/285** 帧、覆盖率 38.6%、有效段平均 **56.40 FPS**、P50/P95/P99 16.67/33.33/33.33 ms、1% Low 30.00，并明确标注“尾部少于 10 帧、低样本量”。这 110 帧是真实通过连续性与图层检查的部分，其余 175 帧继续排除，未伪造满覆盖。
+
+同时修正两处提示：日志定位器在文件 5 秒内刚被修改时，接受**一条**最新 HUD 行（2 MiB 尾部经常只容得下一秒），避免刚停止录制就显示“未发现”；停止录制后立即刷新建议，不再保留停止前的旧提示。
+
+验证：核心测试 67/67；真实 15:54 会话在新打包版中显示“可信分段逐帧 · 有效 110/285”；build 37 的签名 DMG 已挂载核验。
+
 ## 交付物
 
 - 源码：本仓库 v0.3.3，提交见 Git 日志。
-- 安装包：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg` 与 `.sha256`，SHA-256 `1ba2efc98147b264bc1030c81f7d72d824385084a7f8a70bc9602d799cb83724`。
+- 安装包：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg` 与 `.sha256`，SHA-256 `552db8e6030e2777f3b205f1798f8c80dfec7e65ea00fa697f39c3d63aa621e1`。
 - 源码包：`build/Dist/FrameGauge-0.3.3-source.zip`（校验值见同目录 `SHA256SUMS.txt`）。
 - 样本包：`build/Dist/FrameGauge-0.3.3-samples.zip`（校验值见同目录 `SHA256SUMS.txt`）。
 - 校验清单：`build/Dist/SHA256SUMS.txt`。

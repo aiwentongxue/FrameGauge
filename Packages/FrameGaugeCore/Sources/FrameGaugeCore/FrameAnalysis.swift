@@ -95,7 +95,7 @@ public struct FrameAnalysisResult: Codable, Sendable {
     public init(level: FrameEvidenceLevel, sourceID: String?, process: ProcessIdentity, layerID: String?,
                 totalFrames: Int, eligibleFrames: Int, exclusions: [String: Int], boundaries: [String: Int], reason: String?,
                 fullStatistics: FrameStatistics?, segments: [VerifiedFrameSegment]) {
-        version = 2; self.level = level; self.sourceID = sourceID; self.process = process
+        version = 3; self.level = level; self.sourceID = sourceID; self.process = process
         self.layerID = layerID; self.totalFrames = totalFrames; self.eligibleFrames = eligibleFrames
         coverage = totalFrames > 0 ? Double(eligibleFrames) / Double(totalFrames) : nil
         self.exclusions = exclusions; self.boundaries = boundaries
@@ -166,18 +166,34 @@ public enum FrameAnalyzer {
             if let exclusion {
                 exclusions[exclusion, default: 0] += 1; finish(); continue
             }
-            if let previous = current.last,
-               (frame.epoch != previous.epoch || frame.sequence != previous.sequence + 1 ||
-                frame.logBatchTime < previous.logBatchTime ||
-                (frame.batchID != previous.batchID && frame.batchOrdinal != nil && previous.batchOrdinal != nil &&
-                 frame.batchOrdinal != previous.batchOrdinal! + 1) ||
-                (frame.batchID != previous.batchID && frame.logFileNumber != nil && previous.logFileNumber != nil &&
-                 frame.logFileNumber != previous.logFileNumber) ||
-                (frame.batchID != previous.batchID && frame.logFileNumber == previous.logFileNumber &&
-                 frame.logFileOffset != nil && previous.logFileOffset != nil &&
-                 frame.logFileOffset! <= previous.logFileOffset!)) {
-                boundaries["序号、批次或日志文件边界", default: 0] += 1
-                finish()
+            if let previous = current.last {
+                let newBatch = frame.batchID != previous.batchID
+                let boundary: Bool
+                if frame.epoch != previous.epoch {
+                    boundary = true
+                } else if !newBatch {
+                    boundary = frame.sequence != previous.sequence + 1
+                } else {
+                    // HUD lines can leave a few frames between batches at less
+                    // than 60 FPS. A small forward gap is a batch seam, not a
+                    // reason to discard the surrounding seconds. A reset or a
+                    // large gap still cuts the segment.
+                    let smallForwardGap = frame.sequence > previous.sequence &&
+                        frame.sequence <= previous.sequence + 5
+                    boundary = !smallForwardGap ||
+                        frame.logBatchTime < previous.logBatchTime ||
+                        (frame.batchOrdinal != nil && previous.batchOrdinal != nil &&
+                         frame.batchOrdinal != previous.batchOrdinal! + 1) ||
+                        (frame.logFileNumber != nil && previous.logFileNumber != nil &&
+                         frame.logFileNumber != previous.logFileNumber) ||
+                        (frame.logFileNumber == previous.logFileNumber &&
+                         frame.logFileOffset != nil && previous.logFileOffset != nil &&
+                         frame.logFileOffset! <= previous.logFileOffset!)
+                }
+                if boundary {
+                    boundaries["序号、批次或日志文件边界", default: 0] += 1
+                    finish()
+                }
             }
             current.append(frame)
         }
