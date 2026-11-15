@@ -1,6 +1,6 @@
 # FrameGauge v0.3.3 阶段报告：数据完整性与稳定性修复
 
-日期：2026-11-15。版本：0.3.3 (34)。首次打包为 33；33 在开启管理员采集时点击开始录制会因 XPC 错误回调的 MainActor 断言闪退，34 修复该问题并补充了实际开始/停止录制验证。分支：`fix/v0.3.3-data-integrity`，基线提交 `ceb7c33`，标签 `backup/v0.3.2-pre-0.3.3`。
+日期：2026-11-15。版本：0.3.3 (35)。首次打包为 33；33 在开启管理员采集时点击开始录制会因 XPC 错误回调的 MainActor 断言闪退，34 修复该问题并补充了实际开始/停止录制验证；35 修复进程重选、身份卡外框和 CrossOver HUD 日志未自动附加三个回归问题。分支：`fix/v0.3.3-data-integrity`，基线提交 `ceb7c33`，标签 `backup/v0.3.2-pre-0.3.3`。
 
 ## 摘要
 
@@ -61,8 +61,8 @@ YuanShen · A:\Genshin Impact Game\YuanShen.exe · Bottle yuanshen · d3dmetal �
 ### 7. 构建与签名
 
 - Debug 构建通过；Release 由 `Scripts/package-local.sh` 构建、签名并打包。
-- DMG：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg`，6.0 MB，SHA-256 `ffcdcec9e9a5f20221234fa95ae5b837dbbfe3a3ba930a87c23126173985b6fb`。
-- 挂载核验：`com.iven.framegauge`、Team `HP5WBFL9G3`、Apple Development 签名、`codesign --verify --strict --deep` 通过；主程序、daemon、HUD Relay 均为 arm64；`CFBundleShortVersionString=0.3.3`、`CFBundleVersion=33`；LaunchDaemons plist 存在。
+- DMG：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg`，6.0 MB，SHA-256 `7b04ca63bb56ecad0c0e98a9561197c57c5a669820e5a641f54720455f26e804`。
+- 挂载核验：`com.iven.framegauge`、Team `HP5WBFL9G3`、Apple Development 签名、`codesign --verify --strict --deep` 通过；主程序、daemon、HUD Relay 均为 arm64；`CFBundleShortVersionString=0.3.3`、`CFBundleVersion=35`；LaunchDaemons plist 存在。
 - 未公证，标注为开发签名版本。
 
 ## 未解决 / 未验证
@@ -79,10 +79,20 @@ YuanShen · A:\Genshin Impact Game\YuanShen.exe · Bottle yuanshen · d3dmetal �
 
 修复：错误回调显式改为 `@Sendable` 非隔离闭包；`start`/`drain` 的完成回调改为 `@Sendable`，在 AppModel 内再切回 `@MainActor`；XPC 失败时返回可读原因，不再中断录制。独立 Swift 6 对照程序复现了旧写法的 `Trace/BPT trap: 5`，新写法错误回调正常执行。打包的 34 版从 DMG 启动后选择进程并开始录制，真实触发 `Couldn’t communicate with a helper application.`，界面显示“管理员采集连接失败”，录制继续并正常停止（12 秒、1,034 条样本），未再闪退。核验使用隔离测试目录，未改动用户主库。
 
+## 构建 35 · 进程重选、界面外框与 HUD 附加修复
+
+三个问题的根因与处理：
+
+1. **游戏重开后无法再次选择。** 进程列表原先只在启动或手动刷新时重建，游戏退出后旧 PID 仍留在 Picker 中；再开始录制时协调器抛出英文 `Target process is no longer running`。现在空闲时每 2 秒刷新列表，选中进程一旦退出就立即清空选择与身份，并显示“游戏进程已退出，请重新选择”；选择或开始前再次校验 PID 启动时间，避免旧 PID 进入录制。用文本编辑实测：退出后选择自动清空，重开新 PID 自动出现在列表并可再次选择。
+2. **选择游戏后上方的框。** 该框是 v0.3.3 新增的“游戏身份”GroupBox 外框，选择进程后内容变长使其非常显眼；同时 Picker 选择后焦点会落到“事件标记”输入框，出现蓝色焦点环。身份区改为无边框的分组文字，仅在已选择进程时显示；事件标记字段关闭默认焦点效果，选择进程后主动交还第一响应者。界面截图复核无外框、无蓝色焦点环。
+3. **已开 Metal HUD/日志仍报“没有 HUD 逐帧记录”。** 环境变量只让 Metal 写日志，FrameGauge 必须显式读取 `.cxlog`；旧流程只允许在开始前手动选择日志，游戏外部启动时不会自动附加。新增 `CrossOverHUDLogLocator`：按最近修改时间扫描 `~/Library/Logs/CrossOver/*.cxlog` 尾部 2 MiB，只接受包含所选 PID 的 `metal-HUD:` 行且 10 分钟内有写入的日志；开始录制时自动附加，录制中也可补附加。界面显示检测到的日志文件名、已读字节/批次与“尚未读到新行”的原因。真实 ZZZ 日志确认含 `ZenlessZoneZero.exe[5561:*] metal-HUD:` 行；其会话已记录 `verifiedFrameLayer = WineMetalLayer: WineMetalView`，图层验证可用。`powermetrics` 失败则改为首次失败后自动关闭后续录制的功耗采集，并提示在采集配置重新批准，避免每个会话重复记录同一错误。
+
+验证：核心测试 64/64（新增 3 项日志定位测试）；Debug/Release 构建通过。用可控 CrossOver 路径进程与独立测试日志实测自动附加：读到 1 个批次、59 帧，日志字节数从 0 增长，录制正常停止；该假进程没有 Metal 图层，因此统计按“图层未验证”降级是预期行为，不能替代真实游戏结果。真实《绝区零》未重新启动，未生成新的 ZZZ 逐帧样本。
+
 ## 交付物
 
 - 源码：本仓库 v0.3.3，提交见 Git 日志。
-- 安装包：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg` 与 `.sha256`，SHA-256 `ffcdcec9e9a5f20221234fa95ae5b837dbbfe3a3ba930a87c23126173985b6fb`。
+- 安装包：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg` 与 `.sha256`，SHA-256 `7b04ca63bb56ecad0c0e98a9561197c57c5a669820e5a641f54720455f26e804`。
 - 源码包：`build/Dist/FrameGauge-0.3.3-source.zip`（校验值见同目录 `SHA256SUMS.txt`）。
 - 样本包：`build/Dist/FrameGauge-0.3.3-samples.zip`（校验值见同目录 `SHA256SUMS.txt`）。
 - 校验清单：`build/Dist/SHA256SUMS.txt`。

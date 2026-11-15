@@ -95,7 +95,7 @@ public actor RecordingCoordinator {
         pendingFrames = []; pendingBatches = []; pendingSources = []; seenSourceKeys = []
         recentFrames = []; analysis = nil; lateWriteAttempts = 0; lastLateWriteReason = nil
         validator = FrameSequenceValidator(); frameCount = 0
-        frameStatus = expectsHUD ? "等待 Metal HUD 逐帧数据及单图层核对" : "当前进程未通过 FrameGauge 受控启动；逐帧不可用"
+        frameStatus = expectsHUD ? "等待 Metal HUD 逐帧数据及单图层核对" : "未附加 Metal HUD 日志；逐帧不可用（Wine/CrossOver 可在录制中附加 .cxlog）"
         verifiedLayerCount = nil; verifiedLayerName = nil; frameStatisticsBlocked = false
         lastHUDResetBatchTime = nil; lastAnalysisUptime = 0; analysisInterval = 2
         var new = SessionRecord(target: target, configuration: configuration, gameIdentity: gameIdentity)

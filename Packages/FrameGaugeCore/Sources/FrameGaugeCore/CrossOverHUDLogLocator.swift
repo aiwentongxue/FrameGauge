@@ -1,0 +1,47 @@
+import Foundation
+
+/// Finds the CrossOver `.cxlog` that is actually receiving Metal HUD lines for
+/// the selected process. CrossOver may rename the file (`zzz 2.cxlog`), so the
+/// bottle name alone is not evidence that a log belongs to this run.
+public enum CrossOverHUDLogLocator {
+    public static func defaultDirectory(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        home.appendingPathComponent("Library/Logs/CrossOver", isDirectory: true)
+    }
+
+    public static func activeLog(for target: ProcessIdentity,
+                                 directory: URL = defaultDirectory(),
+                                 now: Date = Date(),
+                                 maxAge: TimeInterval = 600,
+                                 tailBytes: UInt64 = 2 * 1_024 * 1_024) -> URL? {
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+        guard let contents = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return nil }
+        let logs = contents.filter { $0.pathExtension.lowercased() == "cxlog" }.sorted { lhs, rhs in
+            let left = (try? lhs.resourceValues(forKeys: Set(keys)).contentModificationDate) ?? .distantPast
+            let right = (try? rhs.resourceValues(forKeys: Set(keys)).contentModificationDate) ?? .distantPast
+            return left > right
+        }
+        for url in logs {
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            guard let modified = values?.contentModificationDate, now.timeIntervalSince(modified) <= maxAge else { continue }
+            guard let size = values?.fileSize, size > 0 else { continue }
+            let start = max(0, Int64(size) - Int64(min(UInt64(size), tailBytes)))
+            guard let handle = try? FileHandle(forReadingFrom: url) else { continue }
+            defer { try? handle.close() }
+            do { try handle.seek(toOffset: UInt64(start)) } catch { continue }
+            guard let data = try? handle.readToEnd(),
+                  let text = String(data: data, encoding: .utf8) else { continue }
+            var matches = 0
+            for line in text.split(separator: "\n") {
+                guard line.contains("metal-HUD:"),
+                      let pid = HUDLogFollower.taggedPID(in: String(line)),
+                      pid == target.pid else { continue }
+                matches += 1
+            }
+            // One HUD line can hold a whole second of frames; two lines are a
+            // stronger sign that the log is live than a single historical hit.
+            if matches >= 2 { return url }
+        }
+        return nil
+    }
+}

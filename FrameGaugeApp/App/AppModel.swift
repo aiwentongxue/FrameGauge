@@ -23,6 +23,9 @@ final class AppModel: ObservableObject {
     @Published var privilegedMessage: String?
     @Published var hudLaunchCandidate: URL?
     @Published var hudLogCandidate: URL?
+    @Published var suggestedHUDLog: URL?
+    @Published var attachedHUDLog: URL?
+    @Published var hudReaderSummary: String?
     @Published var sceneLabel = ""
     @Published var activeScene: SceneSegment?
     @Published var longFrameThresholdMS: Double = 33.33
@@ -45,6 +48,7 @@ final class AppModel: ObservableObject {
     private var hudIdentity: ProcessIdentity?
     private var hudGate: HUDBatchGate?
     private var powerTimer: Timer?
+    private var lastHUDLogScan = Date.distantPast
     init() {
         let refresh = CGDisplayCopyDisplayMode(CGMainDisplayID())?.refreshRate ?? 0
         longFrameThresholdMS = 2_000 / (refresh > 0 ? refresh : 60)
@@ -74,6 +78,19 @@ final class AppModel: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in await self?.refreshStatus() }
         }
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.status.state != .recording else { return }
+                self.refreshProcesses()
+                self.refreshSuggestedHUDLog()
+            }
+        }
+    }
+
+    var selectedIsWine: Bool {
+        guard let selected else { return false }
+        return selected.environment.localizedCaseInsensitiveContains("CrossOver")
+            || selected.environment.localizedCaseInsensitiveContains("Wine")
     }
 
     private static func makeQueue(coordinator: RecordingCoordinator) -> FrameIngestQueue {
@@ -90,10 +107,23 @@ final class AppModel: ObservableObject {
 
     func refreshProcesses() {
         let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
-        processes = running.compactMap { app in
+        var identities = running.compactMap { app in
             ProcessCatalog.identity(pid: app.processIdentifier, name: app.localizedName, bundleID: app.bundleIdentifier)
-        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        if let selected, !ProcessCatalog.stillRunning(selected) { self.selected = nil; gameIdentity = nil }
+        }
+        // Wine games can disappear from the regular-app inventory when the
+        // window is hidden. Keep the live selection visible in the picker.
+        if let selected, ProcessCatalog.stillRunning(selected),
+           !identities.contains(where: { $0.id == selected.id }) {
+            identities.append(selected)
+        }
+        processes = identities.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        if let selected, !ProcessCatalog.stillRunning(selected) {
+            self.selected = nil
+            gameIdentity = nil
+            identityNameDraft = ""
+            identityMessage = "游戏进程已退出，请重新选择或刷新列表。"
+            suggestedHUDLog = nil
+        }
     }
 
     func chooseManualPID() {
@@ -103,8 +133,22 @@ final class AppModel: ObservableObject {
     }
 
     func selectProcess(_ identity: ProcessIdentity?) {
+        guard let identity else {
+            selected = nil; gameIdentity = nil; identityNameDraft = ""; identityMessage = nil
+            suggestedHUDLog = nil
+            return
+        }
+        guard ProcessCatalog.stillRunning(identity) else {
+            selected = nil; gameIdentity = nil; identityNameDraft = ""
+            identityMessage = "该进程已经退出，选择已清除；请点击刷新后重新选择新的 PID。"
+            suggestedHUDLog = nil
+            return
+        }
         selected = identity
-        guard let identity else { gameIdentity = nil; identityNameDraft = ""; return }
+        lastHUDLogScan = .distantPast
+        // A popup selection otherwise hands focus to the next field, drawing a
+        // blue focus ring around the event marker.
+        DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         resolveIdentity(for: identity)
     }
 
@@ -118,6 +162,7 @@ final class AppModel: ObservableObject {
                 self.gameIdentity = named
                 self.identityNameDraft = named.displayName
                 self.identityMessage = named.confirmedByUser ? "已使用你确认的名称" : "自动识别；可在下方确认名称"
+                self.refreshSuggestedHUDLog()
             }
         }
     }
@@ -152,6 +197,7 @@ final class AppModel: ObservableObject {
             powerTimer?.invalidate(); powerTimer = nil; privileged.stop()
             hudLauncher.stopReading()
             hudLogFollower.stopReading()
+            attachedHUDLog = nil; hudReaderSummary = nil
             hudQueue?.close()
             await hudQueue?.drain()
             hudGate?.close(); hudGate = nil
@@ -161,7 +207,18 @@ final class AppModel: ObservableObject {
             await refreshStatus(); await loadHistory(); resetHUDQueue(); return
         }
         guard let selected else { errorMessage = "请先选择游戏进程"; return }
+        guard ProcessCatalog.stillRunning(selected) else {
+            self.selected = nil; gameIdentity = nil; identityNameDraft = ""
+            identityMessage = "游戏进程已退出，请刷新列表后重新选择新的 PID。"
+            errorMessage = "游戏进程已经退出，请刷新列表后重新选择新的 PID。"
+            return
+        }
         guard let recorder else { return }
+        if selectedIsWine, let log = CrossOverHUDLogLocator.activeLog(for: selected) {
+            hudLogCandidate = log
+            await confirmCrossOverHUDAttach()
+            return
+        }
         do {
             saveConfiguration()
             let identity = await resolvedIdentity(for: selected)
@@ -169,23 +226,37 @@ final class AppModel: ObservableObject {
             await recorder.setLongFrameThreshold(longFrameThresholdMS)
             try await recorder.start(target: selected, configuration: configuration, gameIdentity: gameIdentity)
             await refreshStatus()
-            if configuration.privilegedEnabled {
-                if privileged.approved {
-                    privileged.start { @Sendable [weak self] issue in
-                        Task { @MainActor [weak self] in
-                            guard let self else { return }
-                            self.privilegedMessage = issue
-                            if let issue { await self.recorder?.markPowerUnavailable(issue) }
-                            else { self.beginPowerPolling() }
-                        }
+            await startPrivilegedSamplingIfConfigured()
+        } catch RecordingError.targetMissing {
+            self.selected = nil; gameIdentity = nil; identityNameDraft = ""
+            identityMessage = "游戏进程已退出，请刷新列表后重新选择新的 PID。"
+            errorMessage = "游戏进程已经退出，请刷新列表后重新选择新的 PID。"
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    private func startPrivilegedSamplingIfConfigured() async {
+        guard configuration.privilegedEnabled, let recorder else { return }
+        if privileged.approved {
+            privileged.start { @Sendable [weak self] issue in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if let issue {
+                        self.privilegedMessage = "管理员采集连接失败，已为后续录制关闭功耗采集。可在采集配置重新请求系统批准。"
+                        self.configuration.privilegedEnabled = false
+                        self.saveConfiguration()
+                        await self.recorder?.markPowerUnavailable("管理员采集连接失败：\(issue)")
+                    } else {
+                        self.privilegedMessage = nil
+                        self.beginPowerPolling()
                     }
-                } else {
-                    let issue = "管理员采集未获系统批准"
-                    privilegedMessage = issue
-                    await recorder.markPowerUnavailable(issue)
                 }
             }
-        } catch { errorMessage = error.localizedDescription }
+        } else {
+            privilegedMessage = "管理员采集未获系统批准，已关闭功耗采集；请在采集配置重新请求系统批准。"
+            configuration.privilegedEnabled = false
+            saveConfiguration()
+            await recorder.markPowerUnavailable("管理员采集未获系统批准")
+        }
     }
 
     func chooseAppForHUD() {
@@ -205,9 +276,32 @@ final class AppModel: ObservableObject {
         hudLaunchCandidate = url
     }
 
+    /// CrossOver may create `zzz.cxlog`, `zzz 2.cxlog` or another name. Only
+    /// treat a recently written log that already contains HUD lines for this
+    /// PID as the current run's log.
+    func refreshSuggestedHUDLog() {
+        guard let selected, selectedIsWine, attachedHUDLog == nil,
+              status.state != .stopping else { suggestedHUDLog = nil; return }
+        let now = Date()
+        guard now.timeIntervalSince(lastHUDLogScan) > 10 else { return }
+        lastHUDLogScan = now
+        suggestedHUDLog = CrossOverHUDLogLocator.activeLog(
+            for: selected,
+            directory: CrossOverHUDLogLocator.defaultDirectory(),
+            now: now)
+    }
+
+    func attachSuggestedHUDLog() {
+        guard let suggestedHUDLog else { return }
+        hudLogCandidate = suggestedHUDLog
+    }
+
     func chooseCrossOverHUDLog() {
-        guard status.state != .recording, let selected, ProcessCatalog.stillRunning(selected) else {
+        guard let selected, ProcessCatalog.stillRunning(selected) else {
             errorMessage = "请先选择正在运行的游戏 PID"; return
+        }
+        guard status.state != .recording || selectedIsWine else {
+            errorMessage = "录制已在运行；只有 Wine/CrossOver 游戏可以在录制中附加外部 HUD 日志"; return
         }
         let panel = NSOpenPanel()
         panel.prompt = "选择 CrossOver 日志"
@@ -223,12 +317,20 @@ final class AppModel: ObservableObject {
     func confirmCrossOverHUDAttach() async {
         guard let url = hudLogCandidate, let selected, let recorder, let queue = hudQueue else { return }
         hudLogCandidate = nil
+        guard ProcessCatalog.stillRunning(selected) else {
+            errorMessage = "游戏进程已经退出，无法附加 HUD 日志。"
+            return
+        }
+        let startedHere = status.state != .recording
         do {
             saveConfiguration()
-            let identity = await resolvedIdentity(for: selected)
-            gameIdentity = applyingStoredName(to: identity)
-            await recorder.setLongFrameThreshold(longFrameThresholdMS)
-            try await recorder.start(target: selected, configuration: configuration, expectsHUD: true, gameIdentity: gameIdentity)
+            if startedHere {
+                let identity = await resolvedIdentity(for: selected)
+                gameIdentity = applyingStoredName(to: identity)
+                await recorder.setLongFrameThreshold(longFrameThresholdMS)
+                try await recorder.start(target: selected, configuration: configuration, expectsHUD: true, gameIdentity: gameIdentity)
+            }
+            hudLogFollower.stopReading()
             try hudLogFollower.start(logURL: url, target: selected, onBatch: { batch in
                 queue.post(FrameIngestQueue.Item(batch: batch, process: selected,
                                                  sourceID: FrameStatisticsEngine.crossOverHUDSourceID))
@@ -237,7 +339,10 @@ final class AppModel: ObservableObject {
                     await self?.recorder?.recordCollectorIssue(issue, source: FrameStatisticsEngine.crossOverHUDSourceID)
                 }
             })
+            attachedHUDLog = url
+            hudReaderSummary = "已附加 \(url.lastPathComponent)；从文件当前末尾开始读取"
             guard let sessionID = await recorder.status().session?.id else { throw StoreError.sessionMissing }
+            externalLogMonitor.stop()
             externalLogHealth = nil; externalLogWarning = nil
             let run = UUID(); externalMonitorRun = run
             externalLogMonitor.start(url: url, target: selected, onReading: { [weak self] reading, save in
@@ -263,12 +368,17 @@ final class AppModel: ObservableObject {
                 }
             })
             await refreshStatus()
+            if startedHere { await startPrivilegedSamplingIfConfigured() }
+            refreshSuggestedHUDLog()
         } catch {
             hudLogFollower.stopReading()
-            hudQueue?.close(); await hudQueue?.drain()
-            await recorder.stop(reason: "HUD log attach failed")
-            await refreshStatus()
-            resetHUDQueue()
+            attachedHUDLog = nil; hudReaderSummary = nil
+            if startedHere {
+                hudQueue?.close(); await hudQueue?.drain()
+                await recorder.stop(reason: "HUD log attach failed")
+                await refreshStatus()
+                resetHUDQueue()
+            }
             errorMessage = "附加 CrossOver HUD 日志失败：\(error.localizedDescription)"
         }
     }
@@ -334,9 +444,16 @@ final class AppModel: ObservableObject {
                 powerTimer?.invalidate(); powerTimer = nil; privileged.stop()
                 hudLauncher.stopReading()
                 hudLogFollower.stopReading()
+                attachedHUDLog = nil; hudReaderSummary = nil
                 hudGate?.close(); hudGate = nil
                 hudIdentity = nil
+                lastHUDLogScan = .distantPast
                 await loadHistory()
+            } else if let attachedHUDLog {
+                let reader = hudLogFollower.statistics()
+                hudReaderSummary = reader.bytesRead == 0
+                    ? "\(attachedHUDLog.lastPathComponent)：等待新日志行；请确认 CrossOver 已勾选“创建日志文件”"
+                    : "\(attachedHUDLog.lastPathComponent)：已读 \(reader.bytesRead) 字节 · \(reader.batchesEmitted) 批次 · 损坏 \(reader.malformedLines) 行"
             }
         }
     }

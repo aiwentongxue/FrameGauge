@@ -139,7 +139,7 @@ public enum FrameAnalyzer {
                                        layerID: layer, totalFrames: relevant.count, eligibleFrames: 0,
                                        exclusions: exclusions, boundaries: boundaries, reason: reason, fullStatistics: nil, segments: [])
         }
-        guard !relevant.isEmpty else { return fallback("没有目标进程的 HUD 逐帧记录") }
+        guard !relevant.isEmpty else { return fallback("没有目标进程的 HUD 逐帧记录（未附加 .cxlog，或日志中没有该 PID 的 metal-HUD 行）") }
         guard sources.count == 1, let source = sources.first else { return fallback("逐帧来源混合") }
         guard source == FrameStatisticsEngine.hudSourceID || source == FrameStatisticsEngine.crossOverHUDSourceID else {
             return fallback("来源不是经过识别的 Metal HUD 逐帧日志")

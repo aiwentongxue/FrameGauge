@@ -33,7 +33,7 @@ struct ContentView: View {
             get: { model.hudLogCandidate != nil },
             set: { if !$0 { model.hudLogCandidate = nil } }
         )) {
-            Button("附加并开始录制") { Task { await model.confirmCrossOverHUDAttach() } }
+            Button(model.status.state == .recording ? "附加到当前录制" : "附加并开始录制") { Task { await model.confirmCrossOverHUDAttach() } }
             Button("取消", role: .cancel) { model.hudLogCandidate = nil }
         } message: {
             Text("只读追踪 \(model.hudLogCandidate?.lastPathComponent ?? "所选日志") 中与所选 PID 匹配的新 HUD 行；不会启动、结束或修改游戏。CrossOver 仍会自行写入日志，长时间运行前请留意磁盘空间，结束后在游戏内正常退出。")
@@ -69,15 +69,22 @@ private struct DashboardView: View {
                     Button("选择 PID") { model.chooseManualPID() }.disabled(model.status.state == .recording)
                     Button("受控启动 App…") { model.chooseAppForHUD() }.disabled(model.status.state == .recording)
                     Button("附加 HUD 日志…") { model.chooseCrossOverHUDLog() }
-                        .disabled(model.status.state == .recording || model.selected == nil)
+                        .disabled(model.selected == nil
+                                  || model.status.state == .preparing
+                                  || model.status.state == .stopping
+                                  || (model.status.state == .recording && !model.selectedIsWine))
                 }.padding(8)
             }
             if let target = model.selected {
                 Text("\(target.environment) · \(target.bundleID ?? "未识别 Bundle ID") · 版本 \(target.version ?? "未识别")")
                     .font(.caption).foregroundStyle(.secondary)
+            } else if let message = model.identityMessage {
+                Text(message).font(.caption).foregroundStyle(.secondary)
             }
-            GroupBox("游戏身份 · 与运行进程分开") {
+            if model.selected != nil || model.gameIdentity != nil {
                 VStack(alignment: .leading, spacing: 6) {
+                    Text("游戏身份 · 与运行进程分开")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     if let identity = model.gameIdentity {
                         Text(identity.summary).font(.callout)
                         Text("稳定标识：\(identity.key) · 来源：\(identity.source.title)")
@@ -95,7 +102,7 @@ private struct DashboardView: View {
                     if model.status.lateWriteAttempts > 0 {
                         Text("已拒绝 \(model.status.lateWriteAttempts) 次晚到写入").font(.caption2).foregroundStyle(.orange)
                     }
-                }.padding(6)
+                }.padding(.vertical, 2)
             }
             HStack(spacing: 12) {
                 Button {
@@ -109,10 +116,28 @@ private struct DashboardView: View {
                 Text("已写入 \(model.status.sampleCount) 条样本").foregroundStyle(.secondary)
                 Spacer()
                 TextField("事件标记", text: $marker).frame(width: 180)
+                    .focusEffectDisabled()
                 Button("添加标记") { Task { await model.addMarker(marker); marker = "" } }.disabled(model.status.state != .recording)
             }
             GroupBox("逐帧 Present Interval · Metal HUD") {
                 VStack(alignment: .leading, spacing: 7) {
+                    if model.selectedIsWine {
+                        if model.attachedHUDLog == nil, let suggested = model.suggestedHUDLog {
+                            HStack(spacing: 8) {
+                                Text("检测到正在写入 HUD 的日志：\(suggested.lastPathComponent)")
+                                    .font(.caption)
+                                Button(model.status.state == .recording ? "附加到当前录制" : "附加此日志") {
+                                    model.attachSuggestedHUDLog()
+                                }
+                            }
+                        } else if model.attachedHUDLog == nil {
+                            Text("未发现当前 PID 的 HUD 日志。CrossOver 运行命令需勾选“创建日志文件”，并保留 MTL_HUD_ENABLED=1、MTL_HUD_LOG_ENABLED=1；仅设置环境变量不会产生可读日志。")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                        if let summary = model.hudReaderSummary {
+                            Text(summary).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
                     Text(model.status.frameStatus).font(.caption).foregroundStyle(.secondary)
                     if let analysis = model.status.frameAnalysis {
                         Text("统计范围：\(analysis.level.title) · 有效 \(analysis.eligibleFrames)/\(analysis.totalFrames) 帧 · 覆盖率 \(analysis.coverage.map { String(format: "%.1f%%", 100 * $0) } ?? "—") · 分段 \(analysis.segments.count)")
