@@ -130,8 +130,11 @@ private struct DashboardView: View {
                                     model.attachSuggestedHUDLog()
                                 }
                             }
+                        } else if model.attachedHUDLog == nil, let issue = model.hudLogIssue {
+                            Text(issue)
+                                .font(.caption).foregroundStyle(.orange)
                         } else if model.attachedHUDLog == nil {
-                            Text("未发现当前 PID 的 HUD 日志。CrossOver 运行命令需勾选“创建日志文件”，并保留 MTL_HUD_ENABLED=1、MTL_HUD_LOG_ENABLED=1；仅设置环境变量不会产生可读日志。")
+                            Text("未发现当前 PID 可读的 HUD 日志。CrossOver 运行命令需勾选“创建日志文件”，并保留 MTL_HUD_ENABLED=1、MTL_HUD_LOG_ENABLED=1；仅设置环境变量不会产生可读日志。")
                                 .font(.caption).foregroundStyle(.orange)
                         }
                         if let summary = model.hudReaderSummary {

@@ -1,6 +1,6 @@
 # FrameGauge v0.3.3 阶段报告：数据完整性与稳定性修复
 
-日期：2026-11-15。版本：0.3.3 (35)。首次打包为 33；33 在开启管理员采集时点击开始录制会因 XPC 错误回调的 MainActor 断言闪退，34 修复该问题并补充了实际开始/停止录制验证；35 修复进程重选、身份卡外框和 CrossOver HUD 日志未自动附加三个回归问题。分支：`fix/v0.3.3-data-integrity`，基线提交 `ceb7c33`，标签 `backup/v0.3.2-pre-0.3.3`。
+日期：2026-11-15。版本：0.3.3 (36)。首次打包为 33；33 在开启管理员采集时点击开始录制会因 XPC 错误回调的 MainActor 断言闪退，34 修复该问题并补充了实际开始/停止录制验证；35 修复进程重选、身份卡外框和 CrossOver HUD 日志未自动附加三个回归问题；36 补充“日志已删除但仍被进程写入”的识别与诊断。分支：`fix/v0.3.3-data-integrity`，基线提交 `ceb7c33`，标签 `backup/v0.3.2-pre-0.3.3`。
 
 ## 摘要
 
@@ -61,8 +61,8 @@ YuanShen · A:\Genshin Impact Game\YuanShen.exe · Bottle yuanshen · d3dmetal �
 ### 7. 构建与签名
 
 - Debug 构建通过；Release 由 `Scripts/package-local.sh` 构建、签名并打包。
-- DMG：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg`，6.0 MB，SHA-256 `7b04ca63bb56ecad0c0e98a9561197c57c5a669820e5a641f54720455f26e804`。
-- 挂载核验：`com.iven.framegauge`、Team `HP5WBFL9G3`、Apple Development 签名、`codesign --verify --strict --deep` 通过；主程序、daemon、HUD Relay 均为 arm64；`CFBundleShortVersionString=0.3.3`、`CFBundleVersion=35`；LaunchDaemons plist 存在。
+- DMG：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg`，6.0 MB，SHA-256 `1ba2efc98147b264bc1030c81f7d72d824385084a7f8a70bc9602d799cb83724`。
+- 挂载核验：`com.iven.framegauge`、Team `HP5WBFL9G3`、Apple Development 签名、`codesign --verify --strict --deep` 通过；主程序、daemon、HUD Relay 均为 arm64；`CFBundleShortVersionString=0.3.3`、`CFBundleVersion=36`；LaunchDaemons plist 存在。
 - 未公证，标注为开发签名版本。
 
 ## 未解决 / 未验证
@@ -89,10 +89,18 @@ YuanShen · A:\Genshin Impact Game\YuanShen.exe · Bottle yuanshen · d3dmetal �
 
 验证：核心测试 64/64（新增 3 项日志定位测试）；Debug/Release 构建通过。用可控 CrossOver 路径进程与独立测试日志实测自动附加：读到 1 个批次、59 帧，日志字节数从 0 增长，录制正常停止；该假进程没有 Metal 图层，因此统计按“图层未验证”降级是预期行为，不能替代真实游戏结果。真实《绝区零》未重新启动，未生成新的 ZZZ 逐帧样本。
 
+## 构建 36 · 已删除但仍被写入的日志诊断
+
+build 35 实机截图中，15:38 会话仍是 13 秒、1,050 样本、0 帧，界面显示“未发现当前 PID 的 HUD 日志”。这次不是日志内容或 PID 不匹配：`~/Library/Logs/CrossOver` 目录在 15:38:14 被清空，但 `lsof -p 7804` 显示游戏 fd 2w 仍指向 `zzz 2.cxlog`，`NLINK=0`，大小从 321 MB 增长到约 350 MB。即日志文件已被删除，游戏和 CrossOver 继续通过已打开的文件句柄写入；按路径无法打开，磁盘空间也不会释放。FrameGauge 的路径扫描不可能找到它。
+
+修复：`CrossOverHUDLogLocator.unlinkedLog(for:)` 只枚举目标 PID 自己打开的文件，筛出路径已不存在的 `.cxlog`；界面显示具体文件名，并说明“文件仍被游戏写入、无法按路径读取、空间不会释放”，指引正常退出后重新启动以生成新的可见日志。最初误用 `lsof +L1 -p`，在 macOS 上仍会列出全系统已删除文件；端到端测试发现后改为仅按 PID 枚举，避免把 CrossOver 的旧日志误报给测试进程。
+
+验证：核心测试 65/65；打包版选中一个持有已删除 `.cxlog` 的测试进程，界面准确显示 `framegauge-unlinked-test.cxlog`，而非其他进程的日志。该场景无法在会话中途补救：本次 15:38 真实会话已经 0 帧，FrameGauge 不会伪造数据；重启游戏生成新的 `.cxlog` 后，build 35 起已有的自动附加会正常工作。
+
 ## 交付物
 
 - 源码：本仓库 v0.3.3，提交见 Git 日志。
-- 安装包：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg` 与 `.sha256`，SHA-256 `7b04ca63bb56ecad0c0e98a9561197c57c5a669820e5a641f54720455f26e804`。
+- 安装包：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg` 与 `.sha256`，SHA-256 `1ba2efc98147b264bc1030c81f7d72d824385084a7f8a70bc9602d799cb83724`。
 - 源码包：`build/Dist/FrameGauge-0.3.3-source.zip`（校验值见同目录 `SHA256SUMS.txt`）。
 - 样本包：`build/Dist/FrameGauge-0.3.3-samples.zip`（校验值见同目录 `SHA256SUMS.txt`）。
 - 校验清单：`build/Dist/SHA256SUMS.txt`。

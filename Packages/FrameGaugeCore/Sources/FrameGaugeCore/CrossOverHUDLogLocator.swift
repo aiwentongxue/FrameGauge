@@ -8,6 +8,32 @@ public enum CrossOverHUDLogLocator {
         home.appendingPathComponent("Library/Logs/CrossOver", isDirectory: true)
     }
 
+    /// A deleted `.cxlog` can still be written through an open descriptor. It
+    /// has no directory entry, so opening it by path is impossible; the user
+    /// must restart the game to let CrossOver create a visible log.
+    public static func unlinkedLog(for target: ProcessIdentity,
+                                   lsofPath: String = "/usr/sbin/lsof") -> URL? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: lsofPath)
+        process.arguments = ["-p", String(target.pid), "-F", "n"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let deadline = Date().addingTimeInterval(2)
+        while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+        if process.isRunning { process.terminate() }
+        guard let data = try? pipe.fileHandleForReading.readToEnd(),
+              let text = String(data: data, encoding: .utf8) else { return nil }
+        for line in text.split(separator: "\n") where line.hasPrefix("n") {
+            let path = String(line.dropFirst())
+            guard path.lowercased().hasSuffix(".cxlog") else { continue }
+            guard !FileManager.default.fileExists(atPath: path) else { continue }
+            return URL(fileURLWithPath: path)
+        }
+        return nil
+    }
+
     public static func activeLog(for target: ProcessIdentity,
                                  directory: URL = defaultDirectory(),
                                  now: Date = Date(),

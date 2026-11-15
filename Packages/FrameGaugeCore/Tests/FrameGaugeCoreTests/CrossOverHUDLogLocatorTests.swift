@@ -1,4 +1,5 @@
 import XCTest
+import Darwin
 @testable import FrameGaugeCore
 
 final class CrossOverHUDLogLocatorTests: XCTestCase {
@@ -42,5 +43,16 @@ final class CrossOverHUDLogLocatorTests: XCTestCase {
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-3_600)], ofItemAtPath: url.path)
         let found = CrossOverHUDLogLocator.activeLog(for: target(pid: 42), directory: directory, maxAge: 600)
         XCTAssertNil(found)
+    }
+
+    func testDetectsDeletedLogStillOpenByProcess() throws {
+        let url = directory.appendingPathComponent("zzz 2.cxlog")
+        try logLine(pid: 42).write(to: url, atomically: true, encoding: .utf8)
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try FileManager.default.removeItem(at: url)
+
+        let found = CrossOverHUDLogLocator.unlinkedLog(for: target(pid: getpid()))
+        XCTAssertEqual(found?.lastPathComponent, "zzz 2.cxlog")
     }
 }

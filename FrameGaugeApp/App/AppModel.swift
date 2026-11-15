@@ -26,6 +26,7 @@ final class AppModel: ObservableObject {
     @Published var suggestedHUDLog: URL?
     @Published var attachedHUDLog: URL?
     @Published var hudReaderSummary: String?
+    @Published var hudLogIssue: String?
     @Published var sceneLabel = ""
     @Published var activeScene: SceneSegment?
     @Published var longFrameThresholdMS: Double = 33.33
@@ -281,14 +282,28 @@ final class AppModel: ObservableObject {
     /// PID as the current run's log.
     func refreshSuggestedHUDLog() {
         guard let selected, selectedIsWine, attachedHUDLog == nil,
-              status.state != .stopping else { suggestedHUDLog = nil; return }
+              status.state != .stopping else {
+            suggestedHUDLog = nil
+            hudLogIssue = nil
+            return
+        }
         let now = Date()
         guard now.timeIntervalSince(lastHUDLogScan) > 10 else { return }
         lastHUDLogScan = now
-        suggestedHUDLog = CrossOverHUDLogLocator.activeLog(
+        if let log = CrossOverHUDLogLocator.activeLog(
             for: selected,
             directory: CrossOverHUDLogLocator.defaultDirectory(),
-            now: now)
+            now: now) {
+            suggestedHUDLog = log
+            hudLogIssue = nil
+        } else {
+            suggestedHUDLog = nil
+            if let unlinked = CrossOverHUDLogLocator.unlinkedLog(for: selected) {
+                hudLogIssue = "CrossOver 日志 \(unlinked.lastPathComponent) 已被删除，但游戏仍通过已打开的文件句柄写入。FrameGauge 无法按路径读取，磁盘空间也不会释放。请正常退出游戏后重新启动，让 CrossOver 生成新的 .cxlog。"
+            } else {
+                hudLogIssue = nil
+            }
+        }
     }
 
     func attachSuggestedHUDLog() {
