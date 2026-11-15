@@ -1,6 +1,6 @@
 # FrameGauge v0.3.3 阶段报告：数据完整性与稳定性修复
 
-日期：2026-11-15。版本：0.3.3 (33)。分支：`fix/v0.3.3-data-integrity`，基线提交 `ceb7c33`，标签 `backup/v0.3.2-pre-0.3.3`。
+日期：2026-11-15。版本：0.3.3 (34)。首次打包为 33；33 在开启管理员采集时点击开始录制会因 XPC 错误回调的 MainActor 断言闪退，34 修复该问题并补充了实际开始/停止录制验证。分支：`fix/v0.3.3-data-integrity`，基线提交 `ceb7c33`，标签 `backup/v0.3.2-pre-0.3.3`。
 
 ## 摘要
 
@@ -61,7 +61,7 @@ YuanShen · A:\Genshin Impact Game\YuanShen.exe · Bottle yuanshen · d3dmetal �
 ### 7. 构建与签名
 
 - Debug 构建通过；Release 由 `Scripts/package-local.sh` 构建、签名并打包。
-- DMG：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg`，6.0 MB，SHA-256 `e0a4519fff28bb2c70203e7f00a0a521551a093752561eb1ac590fce39d8e5c0`。
+- DMG：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg`，6.0 MB，SHA-256 `ffcdcec9e9a5f20221234fa95ae5b837dbbfe3a3ba930a87c23126173985b6fb`。
 - 挂载核验：`com.iven.framegauge`、Team `HP5WBFL9G3`、Apple Development 签名、`codesign --verify --strict --deep` 通过；主程序、daemon、HUD Relay 均为 arm64；`CFBundleShortVersionString=0.3.3`、`CFBundleVersion=33`；LaunchDaemons plist 存在。
 - 未公证，标注为开发签名版本。
 
@@ -73,10 +73,16 @@ YuanShen · A:\Genshin Impact Game\YuanShen.exe · Bottle yuanshen · d3dmetal �
 - 图层未验证/变化的 239 帧被排除，未进一步归因到具体 HUD 行；不跨边界合并。
 - 包内 App 已用 Computer Use 核验：从挂载 DMG 直接启动，读取隔离测试库中的真实会话；历史页显示“YuanShen”、游戏身份 `A:\Genshin Impact Game\YuanShen.exe` / Bottle `yuanshen` / `d3dmetal` / 据启动参数推断、10,852 帧、10,373 合格（95.6%）、5 分段、59.99 FPS、1% Low 59.99、P99 16.67 ms；元数据审计返回 `frames=10852 traceable=10852 untraceable=0 batches=181 linked=100.00% rotations=0 truncations=0 offset_source=["frame": 10852]`；导出逐帧 CSV 为 10,852 行，与数据库一致。UI 核验使用 `FRAMEGAUGE_TEST_DATA_DIR` 隔离目录，未改动用户主库。
 
+## 构建 34 · 开始录制闪退修复
+
+崩溃报告显示触发线程为 `com.apple.NSXPCConnection.m-user.com.iven.framegauge.powermetrics`，异常类型 `EXC_BREAKPOINT`：`PrivilegedMetricsController.remote()` 的错误回调在 XPC 队列执行，却被 Swift 6 推断为主线程隔离，`dispatch_assert_queue` 断言失败。
+
+修复：错误回调显式改为 `@Sendable` 非隔离闭包；`start`/`drain` 的完成回调改为 `@Sendable`，在 AppModel 内再切回 `@MainActor`；XPC 失败时返回可读原因，不再中断录制。独立 Swift 6 对照程序复现了旧写法的 `Trace/BPT trap: 5`，新写法错误回调正常执行。打包的 34 版从 DMG 启动后选择进程并开始录制，真实触发 `Couldn’t communicate with a helper application.`，界面显示“管理员采集连接失败”，录制继续并正常停止（12 秒、1,034 条样本），未再闪退。核验使用隔离测试目录，未改动用户主库。
+
 ## 交付物
 
 - 源码：本仓库 v0.3.3，提交见 Git 日志。
-- 安装包：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg` 与 `.sha256`，SHA-256 `e0a4519fff28bb2c70203e7f00a0a521551a093752561eb1ac590fce39d8e5c0`。
+- 安装包：`build/Dist/FrameGauge-0.3.3-Dev-arm64.dmg` 与 `.sha256`，SHA-256 `ffcdcec9e9a5f20221234fa95ae5b837dbbfe3a3ba930a87c23126173985b6fb`。
 - 源码包：`build/Dist/FrameGauge-0.3.3-source.zip`（校验值见同目录 `SHA256SUMS.txt`）。
 - 样本包：`build/Dist/FrameGauge-0.3.3-samples.zip`（校验值见同目录 `SHA256SUMS.txt`）。
 - 校验清单：`build/Dist/SHA256SUMS.txt`。

@@ -171,11 +171,13 @@ final class AppModel: ObservableObject {
             await refreshStatus()
             if configuration.privilegedEnabled {
                 if privileged.approved {
-                    privileged.start { [weak self] issue in
-                        guard let self else { return }
-                        self.privilegedMessage = issue
-                        if let issue { Task { await self.recorder?.markPowerUnavailable(issue) } }
-                        else { self.beginPowerPolling() }
+                    privileged.start { @Sendable [weak self] issue in
+                        Task { @MainActor [weak self] in
+                            guard let self else { return }
+                            self.privilegedMessage = issue
+                            if let issue { await self.recorder?.markPowerUnavailable(issue) }
+                            else { self.beginPowerPolling() }
+                        }
                     }
                 } else {
                     let issue = "管理员采集未获系统批准"
@@ -397,14 +399,16 @@ final class AppModel: ObservableObject {
         powerTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.privileged.drain { [weak self] readings, issue in
-                    guard let self else { return }
-                    self.privilegedMessage = issue
-                    if let issue {
-                        self.powerTimer?.invalidate(); self.powerTimer = nil; self.privileged.stop()
-                        Task { await self.recorder?.markPowerUnavailable(issue) }
+                self.privileged.drain { @Sendable [weak self] readings, issue in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.privilegedMessage = issue
+                        if let issue {
+                            self.powerTimer?.invalidate(); self.powerTimer = nil; self.privileged.stop()
+                            await self.recorder?.markPowerUnavailable(issue)
+                        }
+                        await self.recorder?.ingestPower(readings)
                     }
-                    Task { await self.recorder?.ingestPower(readings) }
                 }
             }
         }
