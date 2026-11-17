@@ -27,7 +27,7 @@
 - `cd Packages/FrameGaugeCore && swift test`：**80 项，0 失败，1 skipped（性能测试默认跳过），9.387s**。
 - 真实数据：`AnalyticsRealDataTests` **2/2 通过**（主库 26 会话 + 原神 10 min，0.735s）。
 - 性能夹具：`FRAMEGAUGE_PERF_TEST=1` **1/1 通过**，结果见 `PERFORMANCE_TEST_RESULTS.md`。
-- UI 自动化：`AnalyticsUITests` **2/2 通过**（35.539s），`RecordingUITests` **1/1 通过**（26.912s）。合计 3/3；覆盖录制→历史→CSV 保存面板，以及分析页、图表控件、导出面板、2–4 会话对比入口。
+- UI 自动化：`AnalyticsUITests` **2/2 通过**（39.956s），`RecordingUITests` **1/1 通过**（26.506s）。合计 3/3（66.462s）；覆盖录制→历史→CSV 保存面板、分析页图表控件、导出内容/主题/分辨率 Menu 选择、保存面板入口与 2–4 会话对比入口。
 - Debug：`xcodebuild ... -configuration Debug CODE_SIGNING_ALLOWED=NO build` 成功。
 - Release：`Scripts/package-local.sh` 构建、签名、`codesign --verify --deep --strict` 成功。
 - DMG：`build/Dist/FrameGauge-0.4.0-Dev-arm64.dmg`，版本 0.4.0 / 40，签名身份与 Team 正确。
@@ -62,7 +62,7 @@
 20. 进入第五阶段基础：**具备**；范围模型、真实图表、可比性、4K 导出、测试与打包链路已打通；剩余为上述部分项与更长时间稳定性。
 
 ## 已知限制 / 不声称完成
-- UI 自动化覆盖主流程（3/3 通过）但未逐项断言 12 个动作中的分段切换数值与拖拽后的轴范围；这两项由 GUI 观察验证。10/11 自动化验证导出面板与保存对话框入口，实际 4K PNG 由共用 renderer 的 CLI 生成并检查尺寸/内容。
+- UI 自动化覆盖主流程（3/3 通过）但未逐项断言 12 个动作中的分段切换数值与拖拽后的轴范围；这两项由 GUI 观察验证。10/11 自动化验证导出面板、目标 Menu 选择与保存对话框入口，实际 4K PNG 由共用 renderer 的 CLI 生成并检查尺寸/内容。
 - 500k 的 681 MB 是测试夹具内存，不是 App 常驻内存；真实 179k 长会话未测。
 - 功率/温度曲线受数据源限制，样本中常为不可用；不生成伪曲线。
 - 旧版 0 帧会话显示“旧版数据”，不做推测分析。

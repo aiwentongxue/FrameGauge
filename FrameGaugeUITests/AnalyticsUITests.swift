@@ -20,6 +20,13 @@ final class AnalyticsUITests: XCTestCase {
         app.buttons["导出图表与报告"].click()
         XCTAssertTrue(app.buttons["export.confirm"].waitForExistence(timeout: 10), "导出面板应能打开")
         XCTAssertTrue(app.staticTexts["导出图表与报告"].exists)
+        let targetMenu = app.menuButtons["export.target"]
+        XCTAssertTrue(targetMenu.waitForExistence(timeout: 10), "导出内容菜单应可点击")
+        targetMenu.click()
+        let fpsItem = app.menuItems["FPS 曲线"]
+        XCTAssertTrue(fpsItem.waitForExistence(timeout: 10), "导出内容菜单应列出 FPS 曲线")
+        fpsItem.click()
+        XCTAssertTrue(app.buttons["export.confirm"].exists, "选择导出内容后仍应可导出")
         app.buttons["关闭"].click()
 
         let detail = app.scrollViews.element(boundBy: 1)
