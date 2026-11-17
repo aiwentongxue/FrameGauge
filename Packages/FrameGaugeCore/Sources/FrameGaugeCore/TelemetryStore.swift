@@ -48,6 +48,8 @@ public actor TelemetryStore {
             CREATE INDEX IF NOT EXISTS hud_log_sources_session ON hud_log_sources(session_id, timestamp);
             CREATE TABLE IF NOT EXISTS log_monitor (id TEXT PRIMARY KEY, monitor_run TEXT NOT NULL, session_id TEXT, timestamp REAL NOT NULL, payload BLOB NOT NULL);
             CREATE INDEX IF NOT EXISTS log_monitor_run_time ON log_monitor(monitor_run, timestamp);
+            CREATE TABLE IF NOT EXISTS session_conditions (session_id TEXT PRIMARY KEY REFERENCES sessions(id), updated REAL NOT NULL, payload BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS benchmark_groups (id TEXT PRIMARY KEY, updated REAL NOT NULL, payload BLOB NOT NULL);
             """)
         var statement: OpaquePointer?
         if sqlite3_prepare_v2(db, "SELECT id,state FROM sessions", -1, &statement, nil) == SQLITE_OK {
@@ -230,6 +232,44 @@ public actor TelemetryStore {
             return try decode(FrameAnalysisResult.self, from: payload(statement, column: 1))
         }
         return try snapshot(id: id).frameAnalysis
+    }
+    public func saveConditionOverride(_ override: SessionConditionOverride) throws {
+        let statement = try prepare("INSERT OR REPLACE INTO session_conditions(session_id,updated,payload) VALUES(?,?,?)")
+        defer { sqlite3_finalize(statement) }
+        bind(override.sessionID.uuidString, at: 1, to: statement)
+        sqlite3_bind_double(statement, 2, override.updatedAt.timeIntervalSince1970)
+        try bind(encode(override), at: 3, to: statement)
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
+    }
+    public func conditionOverride(sessionID: UUID) throws -> SessionConditionOverride? {
+        let statement = try prepare("SELECT payload FROM session_conditions WHERE session_id=?")
+        defer { sqlite3_finalize(statement) }
+        bind(sessionID.uuidString, at: 1, to: statement)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return try decode(SessionConditionOverride.self, from: payload(statement, column: 0))
+    }
+    public func saveBenchmarkGroup(_ group: BenchmarkGroup) throws {
+        let statement = try prepare("INSERT OR REPLACE INTO benchmark_groups(id,updated,payload) VALUES(?,?,?)")
+        defer { sqlite3_finalize(statement) }
+        bind(group.id.uuidString, at: 1, to: statement)
+        sqlite3_bind_double(statement, 2, group.updatedAt.timeIntervalSince1970)
+        try bind(encode(group), at: 3, to: statement)
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
+    }
+    public func benchmarkGroups() throws -> [BenchmarkGroup] {
+        let statement = try prepare("SELECT payload FROM benchmark_groups ORDER BY updated DESC")
+        defer { sqlite3_finalize(statement) }
+        var groups: [BenchmarkGroup] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            groups.append(try decode(BenchmarkGroup.self, from: payload(statement, column: 0)))
+        }
+        return groups
+    }
+    public func deleteBenchmarkGroup(id: UUID) throws {
+        let statement = try prepare("DELETE FROM benchmark_groups WHERE id=?")
+        defer { sqlite3_finalize(statement) }
+        bind(id.uuidString, at: 1, to: statement)
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
     }
     public func saveScene(_ scene: SceneSegment) throws {
         try requireOpen(scene.sessionID)

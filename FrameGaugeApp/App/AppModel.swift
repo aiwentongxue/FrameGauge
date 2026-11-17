@@ -11,7 +11,10 @@ final class AppModel: ObservableObject {
     @Published var status = RecordingStatus(state: .idle, session: nil, latest: [:], sampleCount: 0, error: nil)
     @Published var sessions: [SessionRecord] = []
     @Published var selectedSession: SessionRecord?
+    @Published var historyItems: [SessionHistoryItem] = []
     @Published var historySnapshot: SessionSnapshot?
+    private(set) var analyticsModel: AnalyticsModel?
+    private(set) var comparisonModel: ComparisonModel?
     @Published var errorMessage: String?
     @Published var shortcutKey = "R"
     @Published var shortcutCommand = true
@@ -62,6 +65,10 @@ final class AppModel: ObservableObject {
             let coordinator = RecordingCoordinator(store: newStore)
             recorder = coordinator
             hudQueue = Self.makeQueue(coordinator: coordinator)
+            if let service = try? AnalyticsQueryService(url: databaseURL) {
+                analyticsModel = AnalyticsModel(service: service, store: newStore)
+                comparisonModel = ComparisonModel(service: service, store: newStore)
+            }
         } catch { errorMessage = "无法打开录制数据库：\(error.localizedDescription)" }
         if let saved = UserDefaults.standard.data(forKey: "recordingConfiguration"), let decoded = try? JSONDecoder().decode(RecordingConfiguration.self, from: saved) { configuration = decoded }
         shortcutKey = UserDefaults.standard.string(forKey: "shortcutKey") ?? "R"
@@ -478,14 +485,21 @@ final class AppModel: ObservableObject {
 
     func loadHistory() async {
         guard let store else { return }
-        do { sessions = try await store.sessions() }
-        catch { errorMessage = error.localizedDescription }
+        do {
+            sessions = try await store.sessions()
+            if let analyticsModel {
+                await analyticsModel.loadHistory()
+                historyItems = analyticsModel.historyItems
+            } else {
+                historyItems = []
+            }
+        } catch { errorMessage = error.localizedDescription }
     }
 
     func openSession(_ session: SessionRecord) async {
         selectedSession = session
-        do { historySnapshot = try await store?.snapshot(id: session.id) }
-        catch { errorMessage = error.localizedDescription }
+        await analyticsModel?.open(sessionID: session.id)
+        if let message = analyticsModel?.errorMessage { errorMessage = message }
     }
 
     func auditSelectedSession() async {
@@ -494,15 +508,15 @@ final class AppModel: ObservableObject {
         catch { errorMessage = error.localizedDescription }
     }
 
-    func export(_ kind: String) {
-        guard let snapshot = historySnapshot, let store else { return }
-        let panel = NSSavePanel(); panel.nameFieldStringValue = "FrameGauge-\(snapshot.session.id.uuidString).\(kind)"
+    func export(_ kind: String, sessionID: UUID) {
+        guard let store else { return }
+        let panel = NSSavePanel(); panel.nameFieldStringValue = "FrameGauge-\(sessionID.uuidString).\(kind)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task.detached { [weak self] in
             do {
-                if kind == "csv" { try await store.exportSamplesCSV(id: snapshot.session.id, to: url) }
-                else if kind == "frames.csv" { try await store.exportFramesCSV(id: snapshot.session.id, to: url) }
-                else { try await store.exportSessionJSON(id: snapshot.session.id, to: url) }
+                if kind == "csv" { try await store.exportSamplesCSV(id: sessionID, to: url) }
+                else if kind == "frames.csv" { try await store.exportFramesCSV(id: sessionID, to: url) }
+                else { try await store.exportSessionJSON(id: sessionID, to: url) }
             } catch { await MainActor.run { self?.errorMessage = error.localizedDescription } }
         }
     }

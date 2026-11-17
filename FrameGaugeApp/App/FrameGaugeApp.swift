@@ -7,8 +7,9 @@ struct FrameGaugeApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(model)
-                .frame(minWidth: 940, minHeight: 610)
+                .frame(minWidth: 1_100, minHeight: 720)
         }
+        .defaultSize(width: 1_320, height: 880)
         .commands {
             CommandGroup(after: .appInfo) {
                 Button(model.status.state == .recording ? "结束录制" : "开始录制") { Task { await model.toggleRecording() } }

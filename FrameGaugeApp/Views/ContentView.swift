@@ -13,7 +13,8 @@ struct ContentView: View {
             TabView {
                 DashboardView().tabItem { Label("录制", systemImage: "record.circle") }
                 ConfigurationView().tabItem { Label("采集配置", systemImage: "slider.horizontal.3") }
-                HistoryView().tabItem { Label("历史记录", systemImage: "clock.arrow.circlepath") }
+                AnalyticsHistoryView().tabItem { Label("历史记录", systemImage: "clock.arrow.circlepath") }
+                BenchmarkComparisonView().tabItem { Label("性能对比", systemImage: "chart.bar.xaxis") }
             }
         }
         .padding(16)
@@ -236,10 +237,7 @@ private struct MetricCard: View {
         .help(sample.map { "\($0.source) · \($0.windowSeconds) 秒 · \($0.reason ?? $0.boundary ?? $0.validity.rawValue)" } ?? "尚无样本")
     }
     static func format(_ sample: MetricSample) -> String {
-        guard sample.validity == .valid, let value = sample.value else { return "不可用" }
-        if sample.unit == "B" { return ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .memory) }
-        if sample.unit == "B/s" { return ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .binary) + "/s" }
-        return String(format: "%.1f %@", value, sample.unit)
+        sample.displayText
     }
 }
 
@@ -331,96 +329,5 @@ private struct ConfigurationView: View {
         [.cpuFrequency, .cpuEFrequency, .cpuPFrequency, .gpuFrequency, .cpuTemperature, .gpuTemperature, .fanRPM, .cpuSensorPower, .gpuSensorPower, .processNetworkReceived, .processNetworkSent].contains(metric) ||
         (MetalPerformanceCollector.isAvailable && (metric == .fps || metric == .displayIntervalMean)) ||
         (model.configuration.privilegedEnabled && (metric == .cpuPower || metric == .gpuPower))
-    }
-}
-
-private struct HistoryView: View {
-    @EnvironmentObject var model: AppModel
-    @State private var selectedHistoryID: UUID?
-    var body: some View {
-        HStack(spacing: 15) {
-            VStack(alignment: .leading) {
-                HStack { Text("历史记录").font(.title.bold()); Spacer(); Button("刷新") { Task { await model.loadHistory() } } }
-                List(model.sessions, selection: $selectedHistoryID) { session in
-                    Button {
-                        selectedHistoryID = session.id
-                        Task { await model.openSession(session) }
-                    } label: {
-                        VStack(alignment: .leading) {
-                            Text(session.gameIdentity?.displayName ?? session.target.name).font(.headline)
-                            Text("\(session.startedAt.formatted()) · \(session.state.rawValue)").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }.buttonStyle(.plain).tag(session.id)
-                }
-                .onChange(of: selectedHistoryID) { _, id in
-                    if let session = model.sessions.first(where: { $0.id == id }) {
-                        Task { await model.openSession(session) }
-                    }
-                }
-            }.frame(width: 300)
-            Divider()
-            if let snapshot = model.historySnapshot {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(snapshot.session.gameIdentity?.displayName ?? snapshot.session.target.name).font(.title2.bold())
-                    Text("系统：\(snapshot.session.system) · \(snapshot.session.chip) · \(ByteCountFormatter.string(fromByteCount: Int64(snapshot.session.memoryBytes), countStyle: .memory))")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("显示器桌面：\(snapshot.session.display) · 环境：\(snapshot.session.target.environment) · 游戏版本：\(snapshot.session.target.version ?? "未识别")")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("测试条件：\(snapshot.session.configuration.notes)").font(.caption)
-                    Text("时长：\(Int((snapshot.session.endedAt ?? Date()).timeIntervalSince(snapshot.session.startedAt))) 秒 · 样本：\(snapshot.samples.count) · 标记：\(snapshot.markers.count) · 采集错误：\(snapshot.issues.count)")
-                    if let identity = snapshot.session.gameIdentity {
-                        Text("游戏身份：\(identity.displayName) · \(identity.windowsExecutable ?? identity.nativeBundleID ?? "—") · \(identity.bottleName.map { "Bottle \($0)" } ?? "—") · \(identity.graphicsBackend ?? "后端未识别") · \(identity.confidence.title)")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Text("逐帧记录：\(snapshot.frames.count) · Metal HUD 日志批次精度 · 来源与窗口 FPS 分开")
-                        .font(.caption).foregroundStyle(.secondary)
-                    let analysis = snapshot.frameAnalysis
-                    Text("逐帧等级：\(analysis.level.title) · 有效 \(analysis.eligibleFrames)/\(analysis.totalFrames) 帧 · 覆盖率 \(analysis.coverage.map { String(format: "%.1f%%", 100 * $0) } ?? "—") · 可信分段 \(analysis.segments.count)")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if let frameStats = analysis.fullStatistics ?? analysis.segments.max(by: { $0.statistics.validCount < $1.statistics.validCount })?.statistics {
-                        Text("来源：\(frameStats.sourceID) · PID \(frameStats.process.pid) · 图层 \(frameStats.layerID ?? "未识别") · 批次 \(frameStats.firstBatchTime.formatted())–\(frameStats.lastBatchTime.formatted()) · \(frameStats.precision.rawValue) · 有效帧")
-                            .font(.caption2).foregroundStyle(.secondary)
-                        Text("平均 \(frameStats.averageFPS.map { String(format: "%.2f", $0) } ?? "—") FPS · 1% Low \(frameStats.onePercentLowFPS.map { String(format: "%.2f", $0) } ?? "—") · 0.1% Low \(frameStats.pointOnePercentLowFPS.map { String(format: "%.2f", $0) } ?? "—")")
-                        Text("有效 \(frameStats.validCount) / 缺口 \(frameStats.missingSequenceCount) · 覆盖率 \(frameStats.coverage.map { String(format: "%.1f%%", 100 * $0) } ?? "—") · P50/P95/P99 \(frameStats.p50MS.map { String(format: "%.2f", $0) } ?? "—") / \(frameStats.p95MS.map { String(format: "%.2f", $0) } ?? "—") / \(frameStats.p99MS.map { String(format: "%.2f", $0) } ?? "—") ms")
-                            .font(.caption)
-                        Text("帧时间标准差 \(frameStats.standardDeviationMS.map { String(format: "%.2f", $0) } ?? "—") ms · GPU 平均 \(frameStats.meanGPUTimeMS.map { String(format: "%.2f", $0) } ?? "—") ms · 连续长帧最多 \(frameStats.maximumConsecutiveLongFrames)")
-                            .font(.caption)
-                        if frameStats.onePercentLowLowSample || frameStats.pointOnePercentLowLowSample {
-                            Text("Low FPS 尾部少于 10 帧，低样本量").font(.caption).foregroundStyle(.orange)
-                        }
-                    } else {
-                        Text("逐帧统计不可用：\(analysis.reason ?? "没有有效 HUD 帧")。已运行的 App 保留窗口 FPS。")
-                            .font(.caption).foregroundStyle(.orange)
-                    }
-                    ForEach(snapshot.scenes) { scene in
-                        Text("场景 \(scene.label)：\(scene.endedAt == nil ? "未结束" : "仅有日志批次时间，无法可靠分配边界帧")")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let reason = snapshot.session.stopReason { Text("结束原因：\(reason)").font(.caption) }
-                    ForEach(snapshot.issues) { issue in Text("\(issue.source)：\(issue.message)").font(.caption).foregroundStyle(.orange) }
-                    if let audit = model.auditSummary {
-                        Text("元数据审计：\(audit)").font(.caption2).foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Button("元数据审计") { Task { await model.auditSelectedSession() } }
-                        Button("导出指标 CSV") { model.export("csv") }
-                        Button("导出逐帧 CSV") { model.export("frames.csv") }
-                        Button("导出 JSON") { model.export("json") }
-                    }
-                    Table(StatisticsEngine.calculate(snapshot.samples)) {
-                        TableColumn("指标") { Text($0.metric.title) }
-                        TableColumn("来源") { Text($0.source).lineLimit(1) }
-                        TableColumn("范围") { Text($0.scope).lineLimit(1) }
-                        TableColumn("平均") { Text($0.average.map { String(format: "%.2f", $0) } ?? "—") }
-                        TableColumn("最小") { Text($0.minimum.map { String(format: "%.2f", $0) } ?? "—") }
-                        TableColumn("最大") { Text($0.maximum.map { String(format: "%.2f", $0) } ?? "—") }
-                        TableColumn("有效/缺失") { Text("\($0.validCount)/\($0.missingCount)") }
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else {
-                ContentUnavailableView("选择一条会话", systemImage: "chart.xyaxis.line")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }.padding(10)
     }
 }
