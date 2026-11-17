@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README.en.md)
 
-FrameGauge v0.3.3 是面向 Apple Silicon 的独立 macOS 游戏遥测记录工具。它记录 CPU、GPU、内存、磁盘、网络、电池、温度和风扇样本，并保留来源与设备范围。在已测试的 macOS 27 机器上，它可记录 Metal 实际上屏 FPS 窗口；当存在经过验证的 HUD stderr 流时，还可记录逐帧 Present Interval。缺失的读数保持为不可用。
+FrameGauge v0.4.0 是面向 Apple Silicon 的独立 macOS 游戏遥测与性能分析工具。它记录 CPU、GPU、内存、磁盘、网络、电池、温度和风扇样本，并保留来源与设备范围。在已测试的 macOS 27 机器上，它可记录 Metal 实际上屏 FPS 窗口；当存在经过验证的 HUD stderr 流时，还可记录逐帧 Present Interval。缺失的读数保持为不可用。
 
 ## 构建
 
@@ -13,7 +13,7 @@ xcodebuild -project FrameGauge.xcodeproj -scheme FrameGauge -configuration Debug
 cd Packages/FrameGaugeCore && swift test
 ```
 
-本地签名的 arm64 DMG：运行 `Scripts/package-local.sh OUTPUT_DIRECTORY`。脚本从 `FRAMEGAUGE_SIGNING_IDENTITY` 读取 Apple Development 身份，或使用当前开发 Mac 的身份。产物是**本地开发构建**，不是已公证的公开版本。
+本地签名的 arm64 DMG：运行 `Scripts/package-local.sh OUTPUT_DIRECTORY`，当前产物为 `build/Dist/FrameGauge-0.4.0-Dev-arm64.dmg`。脚本从 `FRAMEGAUGE_SIGNING_IDENTITY` 读取 Apple Development 身份，或使用当前开发 Mac 的身份。产物是**本地开发构建**，不是已公证的公开版本。
 
 ## 录制会话
 
@@ -22,7 +22,10 @@ cd Packages/FrameGaugeCore && swift test
 3. 对已经由用户启动、且设置了 `MTL_HUD_ENABLED=1 MTL_HUD_LOG_ENABLED=1` 并勾选 **Create log file** 的 CrossOver 游戏，选择实际的 Wine 游戏 PID，然后选择 **附加 HUD 日志…** 和当前活动的 `.cxlog`。FrameGauge 只读取该准确 PID 和进程启动时间对应的新 HUD 行；它不会启动或停止游戏，也不会修改 CrossOver 日志。未命名的启动图层在出现名称前保持未验证。图层变化会切断可信区间。
 4. 检查采集配置，并手动补充无法可靠读取的游戏输出/渲染分辨率、图形后端、缩放、帧生成和质量预设。
 5. 在仪表盘开始和停止录制，或使用可配置的全局快捷键（默认 `⌃⌥⌘R`）。录制期间可添加事件标记，或开始/结束命名场景。
-6. 在历史记录中重新打开会话，并导出指标 CSV、逐帧 CSV 或 JSON。
+6. 在历史记录中重新打开会话，查看完整会话/可信分段的 KPI、分段表、FPS 与 Frame Time 曲线、CPU/GPU/内存曲线，并导出指标 CSV、逐帧 CSV、JSON、单图 PNG 或 3840×2160 完整报告。
+7. 勾选 2–4 条会话进入 **性能对比**：柱状图、逐项表、条件/硬件差异与不可比 warning；只有指标、单位、来源、范围和样本量一致时才显示排名。
+
+第四阶段的统计与图表模型位于 `Packages/FrameGaugeCore/Sources/FrameGaugeCore/Analytics/`，App 侧位于 `FrameGaugeApp/Analytics/`。详细约束见 `Docs/PHASE4_REPORT.md`、`Docs/ANALYTICS_ARCHITECTURE.md`、`Docs/REPORT_EXPORT.md`。
 
 数据以增量方式存储在 `~/Library/Application Support/com.iven.framegauge/telemetry.sqlite`。中断的会话会标记为失败，并在下次启动时保留以供检查。帧和窗口指标使用独立的表和导出字段。HUD 批次证据和版本化分析使用追加式表，因此旧数据库仍可读取。逐帧 CSV 包含统计资格和可信分段 ID。外部日志监视器每秒采样文件大小、已分配磁盘块、增长速率和卷剩余空间，并每五秒保存带来源的读数。App 在 1 GiB 或持续快速增长时警告，2.5 GiB 时升级警告；达到 3 GiB 或剩余空间低于 5 GiB 时只停止 FrameGauge 录制。监视器会持续到所选游戏进程退出。CrossOver 仍拥有其日志；收到提示时请正常退出游戏。
 

@@ -1,5 +1,16 @@
 # Architecture
 
+## v0.4.0 analytics layer
+
+第四阶段在原有采集/存储之上增加只读分析层，不改变录制路径和数据库 schema：
+
+- **Core Analytics**：`StatisticsScope` 定义完整会话、可信分段、窗口 FPS；`AnalyticsQueryService` 从 SQLite 读取原始帧/指标并生成 `SessionAnalytics`、`FrameChartSeries`、`MetricChartSeries`；`BenchmarkComparisonEngine` 只比较同单位、同来源、同范围的数据；`Reporting` 生成报告模型并做隐私清洗。
+- **App Analytics**：`AnalyticsModel` 保持 UI 当前会话与范围；`HistoryView`/`AnalyticsDashboardView` 呈现 KPI、分段时间轴、质量与条件；`PerformanceChartsView` 用 Swift Charts 绘制真实帧点；`ComparisonView` 管理 2–4 会话；`ReportPNGRenderer`/`ChartExportService`/`ComparisonReportPNGRenderer` 以 1600×900 设计 + `ImageRenderer.scale` 输出 4K PNG。
+- **CLI**：`framegauge-report` 复用同一批 renderer，支持单会话报告/单图与 `--sessions` 多会话对比，输出 JSON 摘要。
+- **边界**：分析层只读数据库；缺失值不填 0，不插值，不把窗口 FPS 升级为逐帧 Low/百分位；4K 渲染不放大截图。
+
+
+
 `FrameGaugeApp` owns the SwiftUI dashboard, configuration, history, hotkey, process picker and optional helper registration. `FrameGaugeCore` owns data types, a C shim for Mach/libproc/IOKit, samplers, the Metal stream parser, recording coordination, statistics, SQLite storage and exports. The app polls immutable coordinator status; collectors and storage do not depend on view refresh.
 
 ## Recording data flow

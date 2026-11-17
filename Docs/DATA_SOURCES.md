@@ -42,3 +42,11 @@ Every sample stores metric, value or nil, unit, wall clock and monotonic time, s
 - `log_monitor` stores post-recording CrossOver log health keyed by `monitor_run`; it is diagnostic data, not part of a completed session.
 - Game identity columns (`session_game_key`, `session_game_name`) are appended to metric and frame CSV. Windows executable, Bottle, CrossOver version and graphics backend come from `KERN_PROCARGS2`, `WINEPREFIX`, the CrossOver app bundle and `CX_GRAPHICS_BACKEND`/`lsof`; missing values stay empty.
 - `GameIdentity.key` is `wine:<bottle>:<windows exe path>` or `mac:<bundle id|path>`; it excludes PID, start time and bottle absolute path.
+
+
+## v0.4.0 分析读取边界
+
+- 历史分析通过 `AnalyticsQueryService` 只读打开 `telemetry.sqlite`；有 WAL 但缺少 `-shm` 时使用 READWRITE + `PRAGMA query_only=ON` 建 sidecar，随后所有查询只读，禁止写用户历史。
+- 逐帧 FPS/Frame Time 只来自同一批合格 `Present Interval`；窗口 FPS 来自 `metalperftrace` 聚合并单独标记，永不参与 1% Low 或帧时间百分位。
+- 图表硬件序列保留真实 `unit`、`source`、`scope`，按三元组分组；报告只选一条可信 CPU/GPU/内存来源并在标题写明“游戏进程/系统”。
+- 统计范围标签固定写入报告 header；`trustedSegments` 默认取最长分段，不冒充完整会话。

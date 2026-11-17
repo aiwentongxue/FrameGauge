@@ -3,7 +3,7 @@ set -euo pipefail
 
 project_root="${0:A:h:h}"
 output_dir="${1:-${project_root}/build/Dist}"
-artifact_name="${FRAMEGAUGE_ARTIFACT_NAME:-FrameGauge-0.3.3-Dev-arm64}"
+artifact_name="${FRAMEGAUGE_ARTIFACT_NAME:-FrameGauge-0.4.0-Dev-arm64}"
 signing_identity="${FRAMEGAUGE_SIGNING_IDENTITY:-Apple Development: 3044465914@qq.com (8LS94292BG)}"
 build_root="$(mktemp -d "${TMPDIR:-/tmp}/framegauge-package.XXXXXX")"
 trap 'rm -rf "$build_root"' EXIT

@@ -26,11 +26,17 @@ final class RecordingUITests: XCTestCase {
         app.buttons["结束录制"].click()
         XCTAssertTrue(app.buttons["开始录制"].waitForExistence(timeout: 10))
         app.tabs["历史记录"].click()
-        app.buttons["刷新"].click()
+        let refresh = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] '刷新' OR label CONTAINS[c] 'refresh'")).firstMatch
+        XCTAssertTrue(refresh.waitForExistence(timeout: 10))
+        refresh.click()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'sleep'")).firstMatch.waitForExistence(timeout: 10))
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'sleep'")).firstMatch.click()
-        XCTAssertTrue(app.buttons["导出指标 CSV"].waitForExistence(timeout: 10))
-        app.buttons["导出指标 CSV"].click()
+        let exportMenu = app.menuButtons["导出数据"]
+        XCTAssertTrue(exportMenu.waitForExistence(timeout: 15))
+        exportMenu.click()
+        let csvItem = app.menuItems["导出指标 CSV"]
+        XCTAssertTrue(csvItem.waitForExistence(timeout: 10))
+        csvItem.click()
         let save = app.dialogs.firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 10))
     }
