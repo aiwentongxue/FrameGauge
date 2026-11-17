@@ -11,3 +11,6 @@ Samples/private/
 *.sqlite-shm
 *.sqlite-wal
 Samples/
+
+# Ignore duplicate generated Xcode projects (keep FrameGauge.xcodeproj)
+FrameGauge [0-9]*.xcodeproj/
