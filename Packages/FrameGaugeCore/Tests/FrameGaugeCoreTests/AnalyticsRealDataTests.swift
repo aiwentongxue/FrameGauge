@@ -63,9 +63,11 @@ final class AnalyticsRealDataTests: XCTestCase {
         let analytics = try await service.analytics(sessionID: genshin.id)
         print("REAL genshin analytics took \(CFAbsoluteTimeGetCurrent() - started)s total=\(analytics.analysis.totalFrames) eligible=\(analytics.analysis.eligibleFrames) segments=\(analytics.analysis.segments.count) longest=\(analytics.analysis.segments.map { $0.statistics.validCount }.max() ?? -1) default=\(analytics.defaultScope.label) frameCount=\(analytics.defaultScope.frameCount ?? -1)")
         XCTAssertEqual(analytics.analysis.totalFrames, 35961)
-        XCTAssertEqual(analytics.analysis.eligibleFrames, 34579)
-        XCTAssertEqual(analytics.analysis.segments.count, 21)
-        XCTAssertEqual(analytics.analysis.segments.map { $0.statistics.validCount }.max(), 3538)
+        XCTAssertEqual(analytics.analysis.eligibleFrames, 35601)
+        XCTAssertEqual(analytics.analysis.segments.count, 20)
+        XCTAssertEqual(analytics.analysis.segments.map { $0.statistics.validCount }.max(), 3596)
+        XCTAssertEqual(genshin.eligibleFrames, analytics.analysis.eligibleFrames)
+        XCTAssertEqual(genshin.segmentCount, analytics.analysis.segments.count)
         XCTAssertEqual(analytics.defaultScope.kind, .verifiedSegment)
         XCTAssertNil(analytics.analysis.fullStatistics)
         let chartStart = CFAbsoluteTimeGetCurrent()
@@ -73,14 +75,37 @@ final class AnalyticsRealDataTests: XCTestCase {
                                                  axisMode: .relativeTime, longThresholdMS: 33.33, maxPoints: 1600)
         print("REAL genshin chart took \(CFAbsoluteTimeGetCurrent() - chartStart)s points=\(chart.plottedPointCount) runs=\(chart.runs.count) gaps=\(chart.gaps.count) raw=\(chart.rawFrameCount)")
         XCTAssertLessThanOrEqual(chart.plottedPointCount, 1800)
-        XCTAssertEqual(chart.rawFrameCount, 3538)
+        XCTAssertEqual(chart.rawFrameCount, 3596)
         XCTAssertFalse(chart.isEmpty)
         // 选区统计必须来自原始帧，不得来自降采样点
         let selection = try await service.selectedRangeStatistics(sessionID: genshin.id, startSequence: 0, endSequence: 0)
         XCTAssertNil(selection.statistics)
-        let first = analytics.analysis.segments.first!
-        let selected = try await service.selectedRangeStatistics(sessionID: genshin.id, startSequence: first.firstSequence, endSequence: first.lastSequence)
+        let first = try XCTUnwrap(analytics.analysis.segments.first)
+        let selected = try await service.selectedRangeStatistics(sessionID: genshin.id, startSequence: first.firstSequence,
+                                                                 endSequence: first.lastSequence, segmentID: first.id)
         print("REAL genshin selection valid=\(selected.statistics?.validCount ?? -1) raw=\(selected.rawFrameCount) gaps=\(selected.gapCount)")
-        XCTAssertGreaterThan(selected.rawFrameCount, 0)
+        XCTAssertEqual(selected.statistics?.validCount, first.statistics.validCount)
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let copy = directory.appendingPathComponent("recording.sqlite")
+        try FileManager.default.copyItem(at: url, to: copy)
+        let store = try TelemetryStore(url: copy)
+        let json = directory.appendingPathComponent("export.json")
+        let csv = directory.appendingPathComponent("frames.csv")
+        try await store.exportSessionJSON(id: genshin.id, to: json)
+        try await store.exportFramesCSV(id: genshin.id, to: csv)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let exported = try decoder.decode(SessionSnapshot.self, from: Data(contentsOf: json)).frameAnalysis
+        XCTAssertEqual(exported.version, analytics.analysis.version)
+        XCTAssertEqual(exported.eligibleFrames, analytics.analysis.eligibleFrames)
+        XCTAssertEqual(exported.segments.map(\.id), analytics.analysis.segments.map(\.id))
+        XCTAssertEqual(exported.segments.map(\.statistics.onePercentLowFPS),
+                       analytics.analysis.segments.map(\.statistics.onePercentLowFPS))
+        let csvRows = try String(contentsOf: csv, encoding: .utf8).split(separator: "\n")
+        XCTAssertEqual(csvRows.count - 1, analytics.analysis.totalFrames)
+        XCTAssertEqual(csvRows.dropFirst().filter { $0.contains(",\"true\",") }.count, analytics.analysis.eligibleFrames)
     }
 }

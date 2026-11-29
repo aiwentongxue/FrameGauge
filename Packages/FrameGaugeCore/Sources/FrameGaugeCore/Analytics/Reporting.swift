@@ -160,7 +160,7 @@ public enum BenchmarkReportBuilder {
                                           value: ReportPrivacy.sanitize(field.value),
                                           origin: field.origin, isTechnical: true))
             }
-            if let layer = analytics.analysis.layerID {
+            if let layer = analytics.analysis.layerDescription {
                 header.append(ReportField(id: "layer", label: "Metal 图层", value: layer,
                                           origin: .detected, isTechnical: true))
             }
@@ -178,7 +178,7 @@ public enum BenchmarkReportBuilder {
             } else {
                 metrics.append(ReportMetric(id: "averageFPS", label: "平均 FPS", displayText: "不可用",
                                             unit: "fps", scopeLabel: scope.label,
-                                            qualityNote: analytics.analysis.reason ?? "该会话没有逐帧 FPS 统计",
+                                            qualityNote: analytics.quality.unavailableReason ?? "该会话没有逐帧 FPS 统计",
                                             isAvailable: false))
                 metrics.append(ReportMetric(id: "onePercentLow", label: "1% Low FPS", displayText: "不可用",
                                             unit: "fps", scopeLabel: scope.label,

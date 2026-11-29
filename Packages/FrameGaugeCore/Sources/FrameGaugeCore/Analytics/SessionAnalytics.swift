@@ -236,13 +236,13 @@ public enum SessionAnalyticsBuilder {
         } else {
             defaultScope = StatisticsScope.unavailable(
                 sessionID: session.id,
-                reason: analysis.reason ?? "没有可用的帧统计或窗口 FPS")
+                reason: quality.unavailableReason ?? "没有可用的帧统计或窗口 FPS")
         }
         var overviewNote: String? = nil
         if analysis.fullStatistics == nil, let longest = segments.max(by: { $0.frameCount < $1.frameCount }) {
             overviewNote = "此会话没有完整可信逐帧统计。默认展示最长可信分段 #\(longest.index + 1)（\(longest.frameCount) 帧）的成绩，它不代表整场会话平均 FPS。"
         } else if analysis.fullStatistics == nil, windowCards.isEmpty {
-            overviewNote = "此会话没有可信逐帧统计：\(analysis.reason ?? "只有硬件采样")。"
+            overviewNote = "此会话没有可信逐帧统计：\(quality.unavailableReason ?? "只有硬件采样")。"
         }
         let hardware = makeHardwareCards(samples: samples, session: session)
         let windowNote = windowCards.isEmpty ? nil
@@ -358,7 +358,8 @@ public enum SessionAnalyticsBuilder {
         fields.append(SessionSummaryField(id: "frames", label: "原始 HUD 帧", value: "\(analysis.totalFrames)", origin: .detected))
         fields.append(SessionSummaryField(id: "batches", label: "HUD 批次", value: "\(batches.count)", origin: .detected))
         fields.append(SessionSummaryField(id: "layer", label: "已验证图层",
-                                          value: analysis.layerID ?? "未验证", origin: analysis.layerID == nil ? .unknown : .detected))
+                                          value: analysis.layerDescription ?? "未验证",
+                                          origin: analysis.layerDescription == nil ? .unknown : .detected))
         fields.append(SessionSummaryField(id: "source", label: "逐帧来源",
                                           value: analysis.sourceID ?? "无逐帧来源", origin: analysis.sourceID == nil ? .unknown : .detected))
         if let stop = session.stopReason {

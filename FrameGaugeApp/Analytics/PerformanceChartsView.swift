@@ -7,9 +7,7 @@ private struct MetricGroupKey: Hashable, Comparable {
     let source: String
     let scope: String
     var sourceLabel: String {
-        let cleaned = source.replacingOccurrences(of: "host_processor_info", with: "per-core")
-            .replacingOccurrences(of: "libproc", with: "process")
-            .replacingOccurrences(of: "IOKit", with: "IOKit")
+        let cleaned = source.replacingOccurrences(of: "libproc", with: "process")
         return cleaned.count > 32 ? String(cleaned.prefix(30)) + "…" : cleaned
     }
     static func < (lhs: MetricGroupKey, rhs: MetricGroupKey) -> Bool {
@@ -81,7 +79,7 @@ struct PerformanceChartsView: View {
                         }
                     } else {
                         ContentUnavailableView("没有可绘制的逐帧数据", systemImage: "waveform.slash",
-                                               description: Text(analytics.analysis.reason ?? "仅硬件监测"))
+                                               description: Text(analytics.quality.unavailableReason ?? "仅硬件监测"))
                             .frame(height: 180)
                     }
                     if let status = model.statusText {
@@ -409,7 +407,7 @@ private struct FrameMetricChart: View {
                             }
                         }
                         .gesture(dragGesture(proxy: proxy, rect: rect))
-                        .gesture(zoomGesture(proxy: proxy, rect: rect))
+                        .simultaneousGesture(zoomGesture(proxy: proxy, rect: rect))
                 }
             }
             .onChange(of: revision) { _, _ in
@@ -462,7 +460,10 @@ private struct FrameMetricChart: View {
                 let x = proxy.value(atX: min(max(gesture.location.x - rect.minX, 0), rect.width), as: Double.self)
                 guard let x else { return }
                 if selectionMode {
-                    if selectionStart == nil { selectionStart = x }
+                    if selectionStart == nil {
+                        let startX = min(max(gesture.startLocation.x - rect.minX, 0), rect.width)
+                        selectionStart = proxy.value(atX: startX, as: Double.self)
+                    }
                     selectionCurrent = x
                 } else {
                     if panBase == nil { panBase = domain }
@@ -472,9 +473,14 @@ private struct FrameMetricChart: View {
                     visibleDomain = clamp(base.lowerBound + shift, base.upperBound + shift)
                 }
             }
-            .onEnded { _ in
-                if selectionMode, let start = selectionStart, let current = selectionCurrent {
-                    finishSelection(start: start, current: current)
+            .onEnded { gesture in
+                if selectionMode, let start = selectionStart {
+                    let endX = min(max(gesture.location.x - rect.minX, 0), rect.width)
+                    if let end = proxy.value(atX: endX, as: Double.self) {
+                        finishSelection(start: start, current: end)
+                    }
+                    selectionStart = nil
+                    selectionCurrent = nil
                 } else {
                     panBase = nil
                     notifyViewportIfNeeded()
@@ -511,11 +517,26 @@ private struct FrameMetricChart: View {
 
     private func finishSelection(start: Double, current: Double) {
         let lower = min(start, current), upper = max(start, current)
-        let points = allPoints.filter { $0.x >= lower && $0.x <= upper }.sorted { $0.frameIndex < $1.frameIndex }
-        selectionStart = nil
-        selectionCurrent = nil
-        guard let first = points.first, let last = points.last, first.frameIndex <= last.frameIndex else { return }
-        Task { await model.selectRange(startSequence: first.sequence, endSequence: last.sequence) }
+        let scope = series.scope
+        guard let firstPoint = allPoints.first, let lastPoint = allPoints.last,
+              let segmentID = firstPoint.segmentID, segmentID == lastPoint.segmentID else { return }
+        let firstSequence: Int64
+        let lastSequence: Int64
+        if series.axisMode == .frameSequence {
+            guard upper >= firstPoint.x, lower <= lastPoint.x,
+                  let startFrame = lower <= firstPoint.x ? firstPoint.sequence : Int64(exactly: lower.rounded(.up)),
+                  let endFrame = upper >= lastPoint.x ? lastPoint.sequence : Int64(exactly: upper.rounded(.down)) else { return }
+            firstSequence = startFrame
+            lastSequence = endFrame
+        } else {
+            let points = allPoints.filter { $0.x >= lower && $0.x <= upper }
+            guard let first = points.first, let last = points.last else { return }
+            firstSequence = first.sequence
+            lastSequence = last.sequence
+        }
+        Task {
+            await model.selectRange(in: scope, segmentID: segmentID, startSequence: firstSequence, endSequence: lastSequence)
+        }
     }
 
     private func notifyViewportIfNeeded() {
@@ -535,7 +556,6 @@ private struct MetricChartGroupView: View {
     let series: [MetricChartSeries]
     let title: String
     @State private var hovered: MetricChartPoint?
-    @State private var hoverDate: Date?
 
     private var allPoints: [MetricChartPoint] { series.flatMap { $0.runs.flatMap { $0 } } }
     private var timeDomain: ClosedRange<Date> {
@@ -571,7 +591,7 @@ private struct MetricChartGroupView: View {
                         .foregroundStyle(.secondary.opacity(0.4))
                     PointMark(x: .value("hover", hovered.date), y: .value("值", normalized(hovered.value)))
                         .foregroundStyle(.primary).symbolSize(22)
-                        .annotation(position: .top) {
+                        .annotation(position: .top, overflowResolution: .init(x: .fit(to: .plot), y: .fit(to: .plot))) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text("\(hovered.metric.title) · \(display(hovered.value))")
                                 Text("\(hovered.scope) · \(hovered.source)").lineLimit(1)
@@ -585,19 +605,20 @@ private struct MetricChartGroupView: View {
             }
             .chartXScale(domain: timeDomain)
             .chartYScale(domain: yDomain)
+            .chartPlotStyle { $0.clipped() }
             .chartLegend(position: .bottom, alignment: .leading, spacing: 6)
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 6)) { value in
                     AxisGridLine(); AxisTick()
                     AxisValueLabel {
                         if let date = value.as(Date.self) {
-                            Text(date.formatted(date: .omitted, time: .shortened)).font(.caption2)
+                            Text(date.formatted(date: .omitted, time: .standard)).font(.caption2)
                         }
                     }
                 }
             }
             .chartYAxis {
-                AxisMarks(position: .leading) { value in
+                AxisMarks(position: .leading, values: unit == "级" ? .stride(by: 1) : .automatic) { value in
                     AxisGridLine(); AxisTick()
                     AxisValueLabel {
                         if let y = value.as(Double.self) { Text(axisText(y)).font(.caption2) }
@@ -613,10 +634,9 @@ private struct MetricChartGroupView: View {
                             case .active(let location):
                                 guard rect.width > 1, rect.contains(location) else { hovered = nil; return }
                                 guard let date = proxy.value(atX: location.x - rect.minX, as: Date.self) else { return }
-                                hoverDate = date
                                 hovered = allPoints.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
                             case .ended:
-                                hovered = nil; hoverDate = nil
+                                hovered = nil
                             }
                         }
                 }
@@ -627,9 +647,18 @@ private struct MetricChartGroupView: View {
     }
 
     private var yDomain: ClosedRange<Double> {
+        let isProcessCPU = series.contains { $0.metric == .processCPU }
+        if isPercent && !isProcessCPU { return 0...100 }
         let values = allPoints.map { normalized($0.value) }.filter(\.isFinite)
-        guard let lower = values.min(), let upper = values.max() else { return 0...1 }
-        if isPercent { return 0...100 }
+        let upper = values.max() ?? 0
+        if isPercent {
+            return 0...max(100, (upper / 100).rounded(.up) * 100)
+        }
+        if unit == "级" {
+            let highestKnownLevel = series.first?.metric == .thermalState ? 3.0 : 4.0
+            return 0...max(highestKnownLevel, upper)
+        }
+        guard let lower = values.min() else { return 0...1 }
         if lower == upper { return (lower - 1)...(upper + 1) }
         return min(0, lower)...(upper * 1.08)
     }

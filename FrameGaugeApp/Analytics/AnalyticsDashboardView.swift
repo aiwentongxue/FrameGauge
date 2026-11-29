@@ -124,7 +124,7 @@ struct AnalyticsDashboardView: View {
                     Text("只有窗口 FPS，没有可选的逐帧可信分段。窗口统计不参与 Low FPS 与帧时间百分位。")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text("没有可信逐帧分段：\(analytics.analysis.reason ?? "仅硬件监测")")
+                    Text("没有可信逐帧分段：\(analytics.quality.unavailableReason ?? "仅硬件监测")")
                         .font(.caption).foregroundStyle(.orange)
                 }
             }
@@ -200,12 +200,14 @@ struct AnalyticsDashboardView: View {
                     ForEach(frameCards) { card in MetricTile(card: card) }
                 }
             }
-            if !analytics.windowFPS.isEmpty, model.scope?.kind != .aggregateWindow {
-                HStack {
-                    Text("窗口 FPS（独立口径）").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(analytics.windowFPSNote ?? "")
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                        .help(analytics.windowFPSNote ?? "")
+            if !analytics.windowFPS.isEmpty {
+                if (model.scope ?? analytics.defaultScope).kind != .aggregateWindow {
+                    HStack {
+                        Text("窗口 FPS（独立口径）").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(analytics.windowFPSNote ?? "")
+                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            .help(analytics.windowFPSNote ?? "")
+                    }
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 172, maximum: 260), spacing: 10)], spacing: 10) {
                     ForEach(analytics.windowFPS) { card in MetricTile(card: card) }
@@ -219,9 +221,9 @@ struct AnalyticsDashboardView: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("该统计范围没有逐帧 FPS 统计", systemImage: "exclamationmark.triangle.fill")
                 .font(.callout.weight(.semibold)).foregroundStyle(.orange)
-            Text(analytics.analysis.reason ?? "没有跨两个连续 HUD 批次且达到 60 帧的可信区间。")
+            Text(analytics.quality.unavailableReason ?? "没有跨两个连续 HUD 批次且达到 60 帧的可信区间。")
                 .font(.caption).foregroundStyle(.secondary)
-            Text("不会用最长分段冒充完整会话，也不会为窗口 FPS 生成假的 1% Low 或 Frame Time。")
+            Text("1% Low、0.1% Low 和帧时间百分位需要可信逐帧数据。")
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(12)

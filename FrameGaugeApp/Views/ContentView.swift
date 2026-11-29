@@ -24,20 +24,22 @@ struct ContentView: View {
         .confirmationDialog("受控启动并采集 Metal HUD", isPresented: Binding(
             get: { model.hudLaunchCandidate != nil },
             set: { if !$0 { model.hudLaunchCandidate = nil } }
-        )) {
-            Button("启动并开始录制") { Task { await model.confirmHUDLaunch() } }
+        ), presenting: model.hudLaunchCandidate) { appURL in
+            Button("启动并开始录制") { Task { await model.confirmHUDLaunch(appURL) } }
             Button("取消", role: .cancel) { model.hudLaunchCandidate = nil }
-        } message: {
-            Text("将为 \(model.hudLaunchCandidate?.lastPathComponent ?? "所选 App") 设置 MTL_HUD_ENABLED=1 和 MTL_HUD_LOG_ENABLED=1，并读取其 Metal HUD 日志。停止录制后 App 会继续运行。")
+        } message: { appURL in
+            Text("将为 \(appURL.lastPathComponent) 设置 MTL_HUD_ENABLED=1 和 MTL_HUD_LOG_ENABLED=1，并读取其 Metal HUD 日志。停止录制后 App 会继续运行。")
         }
         .confirmationDialog("附加 CrossOver Metal HUD 日志", isPresented: Binding(
             get: { model.hudLogCandidate != nil },
             set: { if !$0 { model.hudLogCandidate = nil } }
-        )) {
-            Button(model.status.state == .recording ? "附加到当前录制" : "附加并开始录制") { Task { await model.confirmCrossOverHUDAttach() } }
+        ), presenting: model.hudLogCandidate) { attachment in
+            Button(model.status.state == .recording ? "附加到当前录制" : "附加并开始录制") {
+                Task { await model.confirmCrossOverHUDAttach(attachment) }
+            }
             Button("取消", role: .cancel) { model.hudLogCandidate = nil }
-        } message: {
-            Text("只读追踪 \(model.hudLogCandidate?.lastPathComponent ?? "所选日志") 中与所选 PID 匹配的新 HUD 行；不会启动、结束或修改游戏。CrossOver 仍会自行写入日志，长时间运行前请留意磁盘空间，结束后在游戏内正常退出。")
+        } message: { attachment in
+            Text("只读追踪 \(attachment.url.lastPathComponent) 中与所选 PID 匹配的新 HUD 行；不会启动、结束或修改游戏。CrossOver 仍会自行写入日志，长时间运行前请留意磁盘空间，结束后在游戏内正常退出。")
         }
     }
 }
@@ -75,6 +77,7 @@ private struct DashboardView: View {
                                   || model.status.state == .stopping
                                   || (model.status.state == .recording && !model.selectedIsWine))
                 }.padding(8)
+                    .disabled(model.recordingCommandInProgress)
             }
             if let target = model.selected {
                 Text("\(target.environment) · \(target.bundleID ?? "未识别 Bundle ID") · 版本 \(target.version ?? "未识别")")
@@ -113,7 +116,7 @@ private struct DashboardView: View {
                         .frame(minWidth: 120)
                 }.buttonStyle(.borderedProminent)
                 .tint(model.status.state == .recording ? .red : .blue)
-                .disabled(model.status.state == .preparing || model.status.state == .stopping)
+                .disabled(model.recordingCommandInProgress || model.status.state == .preparing || model.status.state == .stopping)
                 Text("已写入 \(model.status.sampleCount) 条样本").foregroundStyle(.secondary)
                 Spacer()
                 TextField("事件标记", text: $marker).frame(width: 180)
@@ -130,6 +133,7 @@ private struct DashboardView: View {
                                 Button(model.status.state == .recording ? "附加到当前录制" : "附加此日志") {
                                     model.attachSuggestedHUDLog()
                                 }
+                                .disabled(model.recordingCommandInProgress)
                             }
                         } else if model.attachedHUDLog == nil, let issue = model.hudLogIssue {
                             Text(issue)

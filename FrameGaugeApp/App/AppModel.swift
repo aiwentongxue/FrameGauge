@@ -2,6 +2,11 @@ import AppKit
 import Foundation
 import FrameGaugeCore
 
+struct HUDLogAttachment: Sendable {
+    let url: URL
+    let target: ProcessIdentity
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     @Published var processes: [ProcessIdentity] = []
@@ -25,7 +30,8 @@ final class AppModel: ObservableObject {
     @Published var privilegedApproved = false
     @Published var privilegedMessage: String?
     @Published var hudLaunchCandidate: URL?
-    @Published var hudLogCandidate: URL?
+    @Published var hudLogCandidate: HUDLogAttachment?
+    @Published private(set) var recordingCommandInProgress = false
     @Published var suggestedHUDLog: URL?
     @Published var attachedHUDLog: URL?
     @Published var hudReaderSummary: String?
@@ -201,6 +207,9 @@ final class AppModel: ObservableObject {
     }
 
     func toggleRecording() async {
+        guard !recordingCommandInProgress else { return }
+        recordingCommandInProgress = true
+        defer { recordingCommandInProgress = false }
         if status.state == .recording {
             powerTimer?.invalidate(); powerTimer = nil; privileged.stop()
             hudLauncher.stopReading()
@@ -226,8 +235,7 @@ final class AppModel: ObservableObject {
         }
         guard let recorder else { return }
         if selectedIsWine, let log = CrossOverHUDLogLocator.activeLog(for: selected) {
-            hudLogCandidate = log
-            await confirmCrossOverHUDAttach()
+            await attachCrossOverHUD(HUDLogAttachment(url: log, target: selected))
             return
         }
         do {
@@ -271,7 +279,7 @@ final class AppModel: ObservableObject {
     }
 
     func chooseAppForHUD() {
-        guard status.state != .recording else { return }
+        guard !recordingCommandInProgress, status.state != .recording else { return }
         let panel = NSOpenPanel()
         panel.prompt = "选择 App"
         panel.canChooseDirectories = true
@@ -281,10 +289,17 @@ final class AppModel: ObservableObject {
         guard url.pathExtension.lowercased() == "app", Bundle(url: url) != nil else {
             errorMessage = "请选择 macOS App 包"; return
         }
-        if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL }) {
+        if isAppRunning(at: url) {
             errorMessage = "此 App 已运行。请在游戏内正常退出后重试受控启动；当前进程仍可使用窗口 FPS。"; return
         }
         hudLaunchCandidate = url
+    }
+
+    private func isAppRunning(at url: URL) -> Bool {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL
+        return NSWorkspace.shared.runningApplications.contains {
+            $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL == path
+        }
     }
 
     /// CrossOver may create `zzz.cxlog`, `zzz 2.cxlog` or another name. Only
@@ -317,11 +332,12 @@ final class AppModel: ObservableObject {
     }
 
     func attachSuggestedHUDLog() {
-        guard let suggestedHUDLog else { return }
-        hudLogCandidate = suggestedHUDLog
+        guard !recordingCommandInProgress, let suggestedHUDLog, let selected else { return }
+        hudLogCandidate = HUDLogAttachment(url: suggestedHUDLog, target: selected)
     }
 
     func chooseCrossOverHUDLog() {
+        guard !recordingCommandInProgress else { return }
         guard let selected, ProcessCatalog.stillRunning(selected) else {
             errorMessage = "请先选择正在运行的游戏 PID"; return
         }
@@ -336,12 +352,24 @@ final class AppModel: ObservableObject {
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/CrossOver", isDirectory: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        hudLogCandidate = url
+        hudLogCandidate = HUDLogAttachment(url: url, target: selected)
     }
 
-    func confirmCrossOverHUDAttach() async {
-        guard let url = hudLogCandidate, let selected, let recorder, let queue = hudQueue else { return }
-        hudLogCandidate = nil
+    func confirmCrossOverHUDAttach(_ attachment: HUDLogAttachment) async {
+        guard !recordingCommandInProgress else { return }
+        recordingCommandInProgress = true
+        defer { recordingCommandInProgress = false }
+        await attachCrossOverHUD(attachment)
+    }
+
+    private func attachCrossOverHUD(_ attachment: HUDLogAttachment) async {
+        let url = attachment.url
+        let selected = attachment.target
+        guard self.selected?.id == selected.id else {
+            errorMessage = "目标进程已更改，请重新选择要附加的 HUD 日志。"
+            return
+        }
+        guard let recorder, let queue = hudQueue else { return }
         guard ProcessCatalog.stillRunning(selected) else {
             errorMessage = "游戏进程已经退出，无法附加 HUD 日志。"
             return
@@ -408,9 +436,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func confirmHUDLaunch() async {
-        guard let url = hudLaunchCandidate, let recorder, let queue = hudQueue else { return }
-        hudLaunchCandidate = nil
+    func confirmHUDLaunch(_ url: URL) async {
+        guard !recordingCommandInProgress, status.state != .recording,
+              let recorder, let queue = hudQueue else { return }
+        guard !isAppRunning(at: url) else {
+            errorMessage = "此 App 已运行。请在游戏内正常退出后重试受控启动。"
+            return
+        }
+        recordingCommandInProgress = true
+        defer { recordingCommandInProgress = false }
         hudGate?.close()
         let gate = HUDBatchGate()
         hudGate = gate

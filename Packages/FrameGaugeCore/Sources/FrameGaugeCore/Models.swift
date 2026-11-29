@@ -190,7 +190,16 @@ public struct RecordingConfiguration: Codable, Sendable {
     }
 }
 
-public enum RecordingState: String, Codable, Sendable { case idle, preparing, recording, stopping, completed, failed }
+public enum RecordingState: String, Codable, Sendable {
+    case idle, preparing, recording, stopping, completed, failed
+
+    var isFinalized: Bool {
+        switch self {
+        case .idle, .completed, .failed: true
+        case .preparing, .recording, .stopping: false
+        }
+    }
+}
 
 public struct SessionRecord: Codable, Sendable, Identifiable {
     public let id: UUID
@@ -205,6 +214,7 @@ public struct SessionRecord: Codable, Sendable, Identifiable {
     public let configuration: RecordingConfiguration
     public var stopReason: String?
     public var verifiedFrameLayer: String?
+    public var verifiedNativeFrameLayers: [String]?
     public var frameStatisticsUnavailableReason: String?
     public var longFrameThresholdMS: Double?
     public var gameIdentity: GameIdentity?

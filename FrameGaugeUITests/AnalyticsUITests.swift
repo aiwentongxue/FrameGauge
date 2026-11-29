@@ -27,6 +27,19 @@ final class AnalyticsUITests: XCTestCase {
         XCTAssertTrue(fpsItem.waitForExistence(timeout: 10), "导出内容菜单应列出 FPS 曲线")
         fpsItem.click()
         XCTAssertTrue(app.buttons["export.confirm"].exists, "选择导出内容后仍应可导出")
+        let resolutionMenu = app.menuButtons["export.resolution"]
+        resolutionMenu.click()
+        let preset5K = app.menuItems["5120 × 2880 · 5K"]
+        XCTAssertTrue(preset5K.waitForExistence(timeout: 10))
+        preset5K.click()
+        app.buttons["export.confirm"].click()
+        let save = app.dialogs.firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        let filename = save.textFields["saveAsNameTextField"]
+        XCTAssertTrue(filename.waitForExistence(timeout: 10))
+        XCTAssertTrue((filename.value as? String)?.hasSuffix("-fps-5120x2880.png") == true,
+                      "保存面板应收到按 5K 预设生成的 FPS 单图文件名")
+        save.buttons["CancelButton"].click()
         app.buttons["关闭"].click()
 
         let detail = app.scrollViews.element(boundBy: 1)

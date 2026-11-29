@@ -20,10 +20,10 @@ final class AnalyticsTests: XCTestCase {
     }
 
     private func frames(session: SessionRecord, intervals: [Double], startSequence: Int64,
-                        batchOrdinal: Int64, batchTime: Date, batchID: UUID = UUID()) -> [FrameSample] {
+                        batchOrdinal: Int64, batchTime: Date, batchID: UUID = UUID(), epoch: Int = 0) -> [FrameSample] {
         intervals.enumerated().map { offset, interval in
             FrameSample(sessionID: session.id, sourceID: source, process: session.target,
-                        layerID: session.verifiedFrameLayer, epoch: 0,
+                        layerID: session.verifiedFrameLayer, epoch: epoch,
                         sequence: startSequence + Int64(offset), presentIntervalMS: interval,
                         gpuTimeMS: interval / 2, logBatchTime: batchTime, precision: .logBatchOnly,
                         batchID: batchID, batchOrdinal: batchOrdinal)
@@ -32,13 +32,13 @@ final class AnalyticsTests: XCTestCase {
 
     private func twoBatchFrames(session: SessionRecord, startSequence: Int64, countPerBatch: Int = 60,
                                 interval: Double = 16.67, ordinalStart: Int64 = 0,
-                                begin: Date = Date(timeIntervalSince1970: 1_000)) -> [FrameSample] {
+                                begin: Date = Date(timeIntervalSince1970: 1_000), epoch: Int = 0) -> [FrameSample] {
         let first = frames(session: session, intervals: [Double](repeating: interval, count: countPerBatch),
                            startSequence: startSequence, batchOrdinal: ordinalStart,
-                           batchTime: begin, batchID: UUID())
+                           batchTime: begin, batchID: UUID(), epoch: epoch)
         let second = frames(session: session, intervals: [Double](repeating: interval, count: countPerBatch),
                             startSequence: startSequence + Int64(countPerBatch), batchOrdinal: ordinalStart + 1,
-                            batchTime: begin.addingTimeInterval(1), batchID: UUID())
+                            batchTime: begin.addingTimeInterval(1), batchID: UUID(), epoch: epoch)
         return first + second
     }
 
@@ -85,8 +85,15 @@ final class AnalyticsTests: XCTestCase {
         }
         let analysis = FrameAnalyzer.analyze(session: record, frames: [], samples: samples)
         XCTAssertEqual(analysis.level, .windowFPS)
+        XCTAssertEqual(analysis.reason, "本次未采集到原生游戏进程的 Metal HUD 逐帧日志")
+        let legacyAnalysis = FrameAnalysisResult(
+            level: .windowFPS, sourceID: nil, process: record.target, layerID: nil,
+            totalFrames: 0, eligibleFrames: 0, exclusions: [:], boundaries: [:],
+            reason: "没有目标进程的 HUD 逐帧记录（未附加 .cxlog，或日志中没有该 PID 的 metal-HUD 行）",
+            fullStatistics: nil, segments: [])
         let analytics = SessionAnalyticsBuilder.build(session: record, samples: samples, markers: [], issues: [],
-                                                      scenes: [], batches: [], analysis: analysis)
+                                                      scenes: [], batches: [], analysis: legacyAnalysis)
+        XCTAssertEqual(analytics.quality.unavailableReason, analysis.reason)
         XCTAssertEqual(analytics.defaultScope.kind, .aggregateWindow)
         XCTAssertFalse(analytics.windowFPS.isEmpty)
         let cards = analytics.frameCards(for: analytics.defaultScope, statistics: nil)
@@ -194,6 +201,30 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(low.verdict, .notComparable)
     }
 
+    func testSegmentComparisonNeverRanksLowSampleRowsWithMissingSession() throws {
+        func shortSegment() -> SessionAnalytics {
+            let record = session()
+            let run = twoBatchFrames(session: record, startSequence: 1)
+            let tail = twoBatchFrames(session: record, startSequence: 200, countPerBatch: 2)
+            let analysis = FrameAnalyzer.analyze(session: record, frames: run + tail)
+            return SessionAnalyticsBuilder.build(session: record, samples: [], markers: [], issues: [],
+                                                  scenes: [], batches: [], analysis: analysis)
+        }
+        let missing = session(layer: nil)
+        let analysis = FrameAnalyzer.analyze(session: missing, frames: [])
+        let missingAnalytics = SessionAnalyticsBuilder.build(session: missing, samples: [], markers: [], issues: [],
+                                                              scenes: [], batches: [], analysis: analysis)
+        let comparison = BenchmarkComparisonEngine.compare([shortSegment(), shortSegment(), missingAnalytics])
+        for metric in [BenchmarkMetricID.onePercentLowFPS, .pointOnePercentLowFPS] {
+            let row = try XCTUnwrap(comparison.rows.first { $0.metric == metric })
+            XCTAssertEqual(row.verdict, .warning)
+            XCTAssertEqual(row.cells.filter { $0.quality == .lowSample }.count, 2)
+            XCTAssertEqual(row.availableCount, 2)
+            XCTAssertTrue(row.reasons.contains { $0.contains("尾部样本少于 10 帧") })
+            XCTAssertFalse(row.rankingAllowed)
+        }
+    }
+
     func testReportMetricsMatchFrameStatisticsAndNeverFakeZero() throws {
         let record = session()
         let allFrames = twoBatchFrames(session: record, startSequence: 1)
@@ -266,10 +297,54 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertLessThan(chart.totalPlotPoints, allFrames.count + 1)
         let selection = try await service.selectedRangeStatistics(sessionID: record.id, startSequence: 1, endSequence: 20)
         XCTAssertEqual(selection.statistics?.validCount, 20)
+        let crossSegment = try await service.selectedRangeStatistics(sessionID: record.id, startSequence: 110, endSequence: 205)
+        XCTAssertNil(crossSegment.statistics)
+        XCTAssertEqual(crossSegment.rawFrameCount, 0)
+        let viewport = try await service.frameChart(sessionID: record.id, scope: analytics.defaultScope,
+                                                    axisMode: .frameSequence, longThresholdMS: 33.33, viewport: 10...29)
+        let plotted = viewport.runs.flatMap(\.points)
+        XCTAssertEqual(plotted.first?.frameIndex, 10)
+        XCTAssertEqual(plotted.last?.frameIndex, 29)
         let override = SessionConditionOverride(sessionID: record.id, backend: "D3DMetal", qualityPreset: "高")
         try await store.saveConditionOverride(override)
         let reloaded = try await service.conditionOverride(sessionID: record.id)
         XCTAssertEqual(reloaded?.backend, "D3DMetal")
+    }
+
+    func testSelectionIsolatesTheChosenSegmentWhenHUDSequenceRestarts() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("telemetry.sqlite")
+        let store = try TelemetryStore(url: path)
+        var record = session(state: .recording)
+        try await store.saveSession(record)
+        let firstRun = twoBatchFrames(session: record, startSequence: 1, interval: 10)
+        let secondRun = twoBatchFrames(session: record, startSequence: 1, interval: 20,
+                                       begin: Date(timeIntervalSince1970: 1_005), epoch: 1)
+        let shortRun = twoBatchFrames(session: record, startSequence: 300, countPerBatch: 2, epoch: 2)
+        let allFrames = firstRun + secondRun + shortRun
+        try await store.appendFrames(allFrames)
+        record.state = .completed
+        let analysis = FrameAnalyzer.analyze(session: record, frames: allFrames)
+        try await store.finalizeSession(record, analysis: analysis)
+        XCTAssertEqual(analysis.segments.count, 2)
+        XCTAssertEqual(analysis.eligibleFrames, 240)
+
+        let service = try AnalyticsQueryService(url: path)
+        let ambiguous = try await service.selectedRangeStatistics(sessionID: record.id, startSequence: 10, endSequence: 29)
+        XCTAssertNil(ambiguous.statistics)
+        let secondSegment = try XCTUnwrap(analysis.segments.last)
+        let selected = try await service.selectedRangeStatistics(sessionID: record.id, startSequence: 10,
+                                                                 endSequence: 29, segmentID: secondSegment.id)
+        XCTAssertEqual(selected.scope.segmentID, secondSegment.id)
+        XCTAssertEqual(selected.rawFrameCount, 20)
+        XCTAssertEqual(selected.statistics?.validCount, 20)
+        XCTAssertEqual(selected.statistics?.averageFPS, 50)
+        let outside = try await service.selectedRangeStatistics(sessionID: record.id, startSequence: 110,
+                                                                endSequence: 302, segmentID: secondSegment.id)
+        XCTAssertNil(outside.statistics)
+        let ineligible = try await service.selectedRangeStatistics(sessionID: record.id, startSequence: 300, endSequence: 303)
+        XCTAssertNil(ineligible.statistics)
     }
 }
 

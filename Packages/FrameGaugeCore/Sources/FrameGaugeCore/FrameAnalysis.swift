@@ -31,14 +31,17 @@ public struct HUDBatchEvidence: Codable, Sendable, Identifiable {
     public let logPath: String?
     public let generation: Int?
     public let byteLength: Int?
+    public let nativeLayerProof: NativeHUDLayerProof?
 
-    public init(batch: HUDFrameBatch, sessionID: UUID, sourceID: String, process: ProcessIdentity) {
+    public init(batch: HUDFrameBatch, sessionID: UUID, sourceID: String, process: ProcessIdentity,
+                nativeLayerProof: NativeHUDLayerProof? = nil) {
         version = 2; id = batch.id; self.sessionID = sessionID; self.sourceID = sourceID
         self.process = process; layerID = batch.layerID; threadTag = batch.threadTag
         fileNumber = batch.fileNumber; fileOffset = batch.fileOffset; ordinal = batch.ordinal
         firstSequence = batch.firstSequence; frameCount = batch.intervalsMS.count; receivedAt = batch.loggedAt
         logPath = batch.logPath; generation = batch.generation
         byteLength = batch.provenance.byteLength == 0 ? nil : batch.provenance.byteLength
+        self.nativeLayerProof = nativeLayerProof
     }
     public var hasFileLocation: Bool { fileNumber != nil && fileOffset != nil }
 }
@@ -78,11 +81,14 @@ public struct VerifiedFrameSegment: Codable, Sendable, Identifiable {
 }
 
 public struct FrameAnalysisResult: Codable, Sendable {
+    static let currentVersion = 3
+
     public let version: Int
     public let level: FrameEvidenceLevel
     public let sourceID: String?
     public let process: ProcessIdentity
     public let layerID: String?
+    public let verifiedLayerIDs: [String]?
     public let totalFrames: Int
     public let eligibleFrames: Int
     public let coverage: Double?
@@ -92,11 +98,19 @@ public struct FrameAnalysisResult: Codable, Sendable {
     public let fullStatistics: FrameStatistics?
     public let segments: [VerifiedFrameSegment]
 
+    public var layerDescription: String? {
+        if let verifiedLayerIDs, verifiedLayerIDs.count > 1 {
+            return "\(verifiedLayerIDs.count) 个已验证 Metal 图层配置"
+        }
+        return layerID
+    }
+
     public init(level: FrameEvidenceLevel, sourceID: String?, process: ProcessIdentity, layerID: String?,
                 totalFrames: Int, eligibleFrames: Int, exclusions: [String: Int], boundaries: [String: Int], reason: String?,
-                fullStatistics: FrameStatistics?, segments: [VerifiedFrameSegment]) {
-        version = 3; self.level = level; self.sourceID = sourceID; self.process = process
+                fullStatistics: FrameStatistics?, segments: [VerifiedFrameSegment], verifiedLayerIDs: [String]? = nil) {
+        version = Self.currentVersion; self.level = level; self.sourceID = sourceID; self.process = process
         self.layerID = layerID; self.totalFrames = totalFrames; self.eligibleFrames = eligibleFrames
+        self.verifiedLayerIDs = verifiedLayerIDs
         coverage = totalFrames > 0 ? Double(eligibleFrames) / Double(totalFrames) : nil
         self.exclusions = exclusions; self.boundaries = boundaries
         self.reason = reason; self.fullStatistics = fullStatistics
@@ -105,6 +119,11 @@ public struct FrameAnalysisResult: Codable, Sendable {
 }
 
 public enum FrameAnalyzer {
+    static func missingHUDReason(for process: ProcessIdentity) -> String {
+        if process.environment == "native" { return "本次未采集到原生游戏进程的 Metal HUD 逐帧日志" }
+        return "没有目标进程的 HUD 逐帧记录（未附加 .cxlog，或日志中没有该 PID 的 metal-HUD 行）"
+    }
+
     private struct SequenceKey: Hashable {
         let source: String
         let process: String
@@ -129,7 +148,12 @@ public enum FrameAnalyzer {
         let relevant = frames.filter { $0.sessionID == session.id }
         let sources = Set(relevant.map(\.sourceID))
         let namedLayer = session.verifiedFrameLayer?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let layer = namedLayer?.isEmpty == false ? namedLayer : nil
+        var verifiedLayers = Set(namedLayer.flatMap { $0.isEmpty ? nil : [$0] } ?? [])
+        if session.target.environment == "native", sources == [FrameStatisticsEngine.hudSourceID] {
+            verifiedLayers.formUnion(session.verifiedNativeFrameLayers ?? [])
+        }
+        let layer = verifiedLayers.count == 1 ? verifiedLayers.first : nil
+        let multipleLayers = verifiedLayers.count > 1 ? verifiedLayers.sorted() : nil
         var exclusions: [String: Int] = [:]
         var boundaries: [String: Int] = [:]
         func fallback(_ reason: String) -> FrameAnalysisResult {
@@ -137,15 +161,16 @@ public enum FrameAnalyzer {
                 ? .windowFPS : (ProcessCatalog.stillRunning(session.target) || !samples.isEmpty ? .hardwareOnly : .unassociated)
             return FrameAnalysisResult(level: level, sourceID: relevant.first?.sourceID, process: session.target,
                                        layerID: layer, totalFrames: relevant.count, eligibleFrames: 0,
-                                       exclusions: exclusions, boundaries: boundaries, reason: reason, fullStatistics: nil, segments: [])
+                                       exclusions: exclusions, boundaries: boundaries, reason: reason, fullStatistics: nil, segments: [],
+                                       verifiedLayerIDs: multipleLayers)
         }
-        guard !relevant.isEmpty else { return fallback("没有目标进程的 HUD 逐帧记录（未附加 .cxlog，或日志中没有该 PID 的 metal-HUD 行）") }
+        guard !relevant.isEmpty else { return fallback(missingHUDReason(for: session.target)) }
         guard sources.count == 1, let source = sources.first else { return fallback("逐帧来源混合") }
         guard source == FrameStatisticsEngine.hudSourceID || source == FrameStatisticsEngine.crossOverHUDSourceID else {
             return fallback("来源不是经过识别的 Metal HUD 逐帧日志")
         }
         guard relevant.allSatisfy({ $0.process.id == session.target.id }) else { return fallback("PID 启动实例不一致") }
-        guard let layer else { return fallback("图层未验证，无法生成可靠的逐帧统计") }
+        guard !verifiedLayers.isEmpty else { return fallback("图层未验证，无法生成可靠的逐帧统计") }
         // A permanent layer-identity failure cannot be repaired by number continuity.
         if let blocked = session.frameStatisticsUnavailableReason,
            blocked.contains("图层") { return fallback(blocked) }
@@ -158,7 +183,7 @@ public enum FrameAnalyzer {
         func finish() { if !current.isEmpty { runs.append(current); current = [] } }
         for frame in relevant {
             var exclusion: String?
-            if frame.layerID != layer { exclusion = "未验证或变化的图层" }
+            if frame.layerID.map(verifiedLayers.contains) != true { exclusion = "未验证或变化的图层" }
             else if conflicted.contains(frame.id) { exclusion = "重复或冲突序号" }
             else if frame.validity != .valid || !(frame.presentIntervalMS?.isFinite ?? false) || (frame.presentIntervalMS ?? 0) <= 0 {
                 exclusion = frame.reason ?? "无效帧"
@@ -169,7 +194,8 @@ public enum FrameAnalyzer {
             if let previous = current.last {
                 let newBatch = frame.batchID != previous.batchID
                 let boundary: Bool
-                if frame.epoch != previous.epoch {
+                let layerChanged = frame.layerID != previous.layerID
+                if layerChanged || frame.epoch != previous.epoch {
                     boundary = true
                 } else if !newBatch {
                     boundary = frame.sequence != previous.sequence + 1
@@ -191,7 +217,7 @@ public enum FrameAnalyzer {
                          frame.logFileOffset! <= previous.logFileOffset!)
                 }
                 if boundary {
-                    boundaries["序号、批次或日志文件边界", default: 0] += 1
+                    boundaries[layerChanged ? "Metal 图层配置变化" : "序号、批次或日志文件边界", default: 0] += 1
                     finish()
                 }
             }
@@ -218,6 +244,6 @@ public enum FrameAnalyzer {
         let reason: String? = full != nil ? nil : (segments.isEmpty ? "没有跨两个连续 HUD 批次且达到 60 帧的可信区间" : "存在序号或图层边界，仅提供分段统计")
         return FrameAnalysisResult(level: level, sourceID: source, process: session.target, layerID: layer,
                                    totalFrames: relevant.count, eligibleFrames: eligible, exclusions: exclusions, boundaries: boundaries,
-                                   reason: reason, fullStatistics: full, segments: segments)
+                                   reason: reason, fullStatistics: full, segments: segments, verifiedLayerIDs: multipleLayers)
     }
 }

@@ -60,6 +60,7 @@ struct ExportPanelView: View {
                     Button("1920 × 1080") { width = 1920 }
                     Button("2560 × 1440") { width = 2560 }
                     Button("3840 × 2160 · 4K") { width = 3840 }
+                    Button("5120 × 2880 · 5K") { width = 5120 }
                 }
                 .disabled(customWidth)
                 .accessibilityIdentifier("export.resolution")
@@ -83,7 +84,7 @@ struct ExportPanelView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("关闭") { dismiss() }
-                Button(isExporting ? "正在导出…" : "导出") { export() }
+                Button(isExporting ? "正在导出…" : "导出") { Task { await export() } }
                     .buttonStyle(.borderedProminent)
                     .disabled(isExporting)
                     .accessibilityIdentifier("export.confirm")
@@ -111,44 +112,59 @@ struct ExportPanelView: View {
         }
     }
 
-    private func export() {
-        errorMessage = nil
-        let panel = NSSavePanel()
-        let scope = model.scope ?? analytics.defaultScope
-        let prefix = target == .report ? "report" : "\(target.rawValue)-\(effectiveWidth)x\(effectiveWidth * 9 / 16)"
-        panel.nameFieldStringValue = "FrameGauge-\(analytics.conditions.gameName.value)-\(prefix).png"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+    private func export() async {
+        guard !isExporting else { return }
         isExporting = true
         defer { isExporting = false }
+        errorMessage = nil
+        let scope = model.scope ?? analytics.defaultScope
+        let statistics = analytics.statistics(for: scope)
+        let axisMode = model.axisMode
+        let longFrameThreshold = model.longFrameThresholdMS
+        let metricSeries = model.metricSeries
+        let target = self.target
+        let width = effectiveWidth
+        let theme = self.theme
+        let options = ReportOptions(theme: theme, includeTechnicalSources: includeTechnical)
+        let prefix = target == .report ? "report" : "\(target.rawValue)-\(width)x\(width * 9 / 16)"
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "FrameGauge-\(analytics.conditions.gameName.value)-\(prefix).png"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
+            let chart: FrameChartSeries?
+            switch target {
+            case .report, .fps, .frameTime:
+                chart = try await model.service.frameChart(sessionID: analytics.session.id, scope: scope,
+                                                           axisMode: axisMode, longThresholdMS: longFrameThreshold)
+            case .utilization, .power, .memory:
+                chart = nil
+            }
             switch target {
             case .report:
-                let options = ReportOptions(theme: theme, includeTechnicalSources: includeTechnical)
                 let report = BenchmarkReportBuilder.makeReport(
-                    analytics: analytics, scope: scope, statistics: model.statistics,
-                    frameChart: model.chart, metricSeries: model.metricSeries, options: options)
-                try ReportPNGRenderer.render(report, to: url, width: effectiveWidth, includeCharts: true)
+                    analytics: analytics, scope: scope, statistics: statistics,
+                    frameChart: chart, metricSeries: metricSeries, options: options)
+                try ReportPNGRenderer.render(report, to: url, width: width, includeCharts: true)
             case .fps:
-                try ChartExportService.render(analytics: analytics, scope: scope, statistics: model.statistics,
-                                              frameChart: model.chart, metricSeries: model.metricSeries,
-                                              target: .fps, theme: theme, width: effectiveWidth, to: url)
+                try ChartExportService.render(analytics: analytics, scope: scope, statistics: statistics,
+                                              frameChart: chart, metricSeries: metricSeries,
+                                              target: .fps, theme: theme, width: width, to: url)
             case .frameTime:
-                try ChartExportService.render(analytics: analytics, scope: scope, statistics: model.statistics,
-                                              frameChart: model.chart, metricSeries: model.metricSeries,
-                                              target: .frameTime, theme: theme, width: effectiveWidth, to: url)
+                try ChartExportService.render(analytics: analytics, scope: scope, statistics: statistics,
+                                              frameChart: chart, metricSeries: metricSeries,
+                                              target: .frameTime, theme: theme, width: width, to: url)
             case .utilization:
-                try ChartExportService.render(analytics: analytics, scope: scope, statistics: model.statistics,
-                                              frameChart: model.chart, metricSeries: model.metricSeries,
-                                              target: model.chart == nil ? .windowFPS : .utilization,
-                                              theme: theme, width: effectiveWidth, to: url)
+                try ChartExportService.render(analytics: analytics, scope: scope, statistics: statistics,
+                                              frameChart: chart, metricSeries: metricSeries,
+                                              target: .utilization, theme: theme, width: width, to: url)
             case .power:
-                try ChartExportService.render(analytics: analytics, scope: scope, statistics: model.statistics,
-                                              frameChart: model.chart, metricSeries: model.metricSeries,
-                                              target: .power, theme: theme, width: effectiveWidth, to: url)
+                try ChartExportService.render(analytics: analytics, scope: scope, statistics: statistics,
+                                              frameChart: chart, metricSeries: metricSeries,
+                                              target: .power, theme: theme, width: width, to: url)
             case .memory:
-                try ChartExportService.render(analytics: analytics, scope: scope, statistics: model.statistics,
-                                              frameChart: model.chart, metricSeries: model.metricSeries,
-                                              target: .memory, theme: theme, width: effectiveWidth, to: url)
+                try ChartExportService.render(analytics: analytics, scope: scope, statistics: statistics,
+                                              frameChart: chart, metricSeries: metricSeries,
+                                              target: .memory, theme: theme, width: width, to: url)
             }
             dismiss()
         } catch {

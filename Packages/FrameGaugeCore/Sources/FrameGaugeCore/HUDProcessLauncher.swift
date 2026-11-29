@@ -12,6 +12,7 @@ public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
     private var logURL: URL?
     private var activeURL: URL?
     private var logGeneration = 0
+    private var batchOrdinal: Int64 = 0
     private let relayExecutableURL: URL?
     private var timer: DispatchSourceTimer?
     private var partial = Data()
@@ -91,7 +92,7 @@ public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
         try? stream.fileHandleForWriting.close()
         lock.lock()
         task = process; reader = reading; logURL = url; activeURL = active; logGeneration = 0
-        self.onBatch = onBatch; self.onIssue = onIssue; partial = Data()
+        self.onBatch = onBatch; self.onIssue = onIssue; partial = Data(); batchOrdinal = 0
         let monitor = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "FrameGauge.HUDLogReader"))
         monitor.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100))
         monitor.setEventHandler { [weak self] in self?.poll() }
@@ -119,6 +120,7 @@ public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
                let current = Int(value), current != generation {
                 try reader.seek(toOffset: 0)
                 lock.lock(); logGeneration = current; partial = Data(); lock.unlock()
+                batchOrdinal += 1
                 report("HUD log exceeded its 8 MB limit; unread batches were dropped")
             }
             var remaining = 1_048_576
@@ -146,14 +148,40 @@ public final class HUDProcessLauncher: @unchecked Sendable, FrameDataProvider {
         if tooLong { partial = Data() }
         let callback = onBatch
         let issue = onIssue
+        let pid = task?.processIdentifier
         lock.unlock()
         if tooLong { issue?("HUD stderr line exceeded 2 MB") }
+        guard let pid else { return }
         for line in lines {
             guard let text = String(data: line, encoding: .utf8), text.contains("metal-HUD:") else { continue }
-            if let batch = HUDLogParser.parse(text) { callback?(batch) }
+            // A child can inherit stderr. Its PID must never be ascribed to the game.
+            let tag = HUDLogFollower.taggedProcess(in: text)
+            guard tag == nil || tag?.pid == pid else { continue }
+            batchOrdinal += 1
+            if let batch = Self.parseBatch(text, expectedPID: pid, ordinal: batchOrdinal) { callback?(batch) }
             else { issue?("Malformed Metal HUD frame batch") }
         }
     }
+
+    static func parseBatch(_ line: String, expectedPID: Int32, ordinal: Int64, receivedAt: Date = Date()) -> HUDFrameBatch? {
+        let tag = HUDLogFollower.taggedProcess(in: line)
+        guard tag == nil || tag?.pid == expectedPID,
+              let batch = HUDLogParser.parse(line, loggedAt: receivedAt) else { return nil }
+        let timestamp = tag.flatMap { _ in logTimestamp.date(from: String(line.prefix(23))) }
+        let emittedAt = timestamp.flatMap { (-0.25...5).contains(receivedAt.timeIntervalSince($0)) ? $0 : nil }
+        return HUDFrameBatch(firstSequence: batch.firstSequence, intervalsMS: batch.intervalsMS,
+                             gpuTimesMS: batch.gpuTimesMS, loggedAt: receivedAt, id: batch.id,
+                             threadTag: tag?.thread, ordinal: ordinal, graphicsMemory: batch.graphicsMemory,
+                             processMemory: batch.processMemory, nativeEmittedAt: emittedAt)
+    }
+
+    private static let logTimestamp: DateFormatter = {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        format.isLenient = false
+        return format
+    }()
 
     public func stopReading() {
         poll()

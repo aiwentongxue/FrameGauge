@@ -118,10 +118,11 @@ public struct DataQualityReport: Codable, Sendable {
         missingSequenceCount = (full ?? longest)?.missingSequenceCount
         exclusions = analysis.exclusions
         boundaries = analysis.boundaries
-        layerVerified = analysis.layerID != nil
-        layerName = analysis.layerID
+        layerVerified = analysis.layerDescription != nil
+        layerName = analysis.layerDescription
         dataSource = analysis.sourceID
-        unavailableReason = analysis.reason
+        unavailableReason = analysis.totalFrames == 0 && analysis.process.environment == "native"
+            ? FrameAnalyzer.missingHUDReason(for: analysis.process) : analysis.reason
         let tail = (full ?? longest).map { max(1, Int(ceil(Double($0.validCount) * 0.01))) }
         lowTailSampleCount = tail
         var notes: [String] = []

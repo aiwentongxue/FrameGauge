@@ -327,7 +327,7 @@ public enum BenchmarkComparisonEngine {
                 if ids.count > 1 {
                     verdict = verdict == .notComparable ? verdict : .warning
                     reasons.append("两者均为可信分段，但来自不同区间；成绩只代表各自分段。")
-                    rankingAllowed = true
+                    rankingAllowed = false
                 }
             }
             let sources = Set(available.compactMap(\.source))

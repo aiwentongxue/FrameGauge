@@ -36,6 +36,7 @@ public struct HUDFrameBatch: Sendable {
     public let intervalsMS: [Double]
     public let gpuTimesMS: [Double]
     public let loggedAt: Date
+    let nativeEmittedAt: Date?
     public let layerID: String?
     public let provenance: HUDLogProvenance
     public let graphicsMemory: Double?
@@ -49,10 +50,10 @@ public struct HUDFrameBatch: Sendable {
     public init(firstSequence: Int64, intervalsMS: [Double], gpuTimesMS: [Double], loggedAt: Date = Date(), layerID: String? = nil,
                 id: UUID = UUID(), threadTag: String? = nil, fileOffset: UInt64? = nil, fileNumber: UInt64? = nil,
                 ordinal: Int64? = nil, graphicsMemory: Double? = nil, processMemory: Double? = nil,
-                logPath: String? = nil, byteLength: Int? = nil, generation: Int? = nil) {
+                logPath: String? = nil, byteLength: Int? = nil, generation: Int? = nil, nativeEmittedAt: Date? = nil) {
         self.id = id
         self.firstSequence = firstSequence; self.intervalsMS = intervalsMS; self.gpuTimesMS = gpuTimesMS
-        self.loggedAt = loggedAt; self.layerID = layerID
+        self.loggedAt = loggedAt; self.layerID = layerID; self.nativeEmittedAt = nativeEmittedAt
         self.provenance = HUDLogProvenance(logPath: logPath, fileNumber: fileNumber, generation: generation,
                                            byteOffset: fileOffset, byteLength: byteLength ?? 0,
                                            threadTag: threadTag, batchOrdinal: ordinal, receivedAt: loggedAt)

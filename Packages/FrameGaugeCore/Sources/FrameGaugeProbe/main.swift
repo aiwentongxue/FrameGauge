@@ -24,7 +24,7 @@ if arguments.first == "inspect" {
         guard let session = try await store.sessions().first else { exit(2) }
         let snapshot = try await store.snapshot(id: session.id)
         let analysis = snapshot.frameAnalysis
-        print("frames=\(snapshot.frames.count) samples=\(snapshot.samples.count) verified_layer=\(session.verifiedFrameLayer ?? "none")")
+        print("frames=\(snapshot.frames.count) samples=\(snapshot.samples.count) verified_layer=\(analysis.layerDescription ?? "none")")
         print("level=\(analysis.level.rawValue) source=\(analysis.sourceID ?? "none") valid=\(analysis.eligibleFrames)/\(analysis.totalFrames) coverage=\(analysis.coverage.map(String.init(describing:)) ?? "none") segments=\(analysis.segments.count) exclusions=\(analysis.exclusions) boundaries=\(analysis.boundaries)")
         if let statistics = analysis.fullStatistics ?? analysis.segments.max(by: { $0.statistics.validCount < $1.statistics.validCount })?.statistics {
             print("range=\(statistics.firstBatchTime)...\(statistics.lastBatchTime) source=\(statistics.sourceID) valid=\(statistics.validCount) coverage=\(statistics.coverage.map(String.init(describing:)) ?? "none") " +

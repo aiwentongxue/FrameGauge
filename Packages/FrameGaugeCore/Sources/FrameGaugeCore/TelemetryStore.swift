@@ -222,16 +222,35 @@ public actor TelemetryStore {
         guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.database(String(cString: sqlite3_errmsg(db))) }
     }
     public func frameAnalysis(id: UUID) throws -> FrameAnalysisResult {
-        if try sessions().first(where: { $0.id == id })?.state == .recording {
-            return try snapshot(id: id).frameAnalysis
-        }
-        let statement = try prepare("SELECT version,payload FROM frame_analysis WHERE session_id=?")
-        defer { sqlite3_finalize(statement) }
-        bind(id.uuidString, at: 1, to: statement)
-        if sqlite3_step(statement) == SQLITE_ROW, sqlite3_column_int(statement, 0) == 3 {
-            return try decode(FrameAnalysisResult.self, from: payload(statement, column: 1))
-        }
+        if let analysis = try Self.readSealedFrameAnalysis(db, id: id) { return analysis }
         return try snapshot(id: id).frameAnalysis
+    }
+
+    /// The history reader and all export paths use the same persisted results.
+    /// Older versions are re-analyzed from source rows without rewriting the archive.
+    static func readSealedFrameAnalysis(_ db: OpaquePointer?, id: UUID) throws -> FrameAnalysisResult? {
+        var statement: OpaquePointer?
+        let sql = """
+            SELECT a.payload FROM frame_analysis a JOIN sessions s ON s.id=a.session_id
+            WHERE a.session_id=? AND a.version=? AND s.state IN ('idle','completed','failed')
+            """
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            throw StoreError.database(String(cString: sqlite3_errmsg(db)))
+        }
+        defer { sqlite3_finalize(statement) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        sqlite3_bind_text(statement, 1, id.uuidString, -1, transient)
+        sqlite3_bind_int(statement, 2, Int32(FrameAnalysisResult.currentVersion))
+        let status = sqlite3_step(statement)
+        if status == SQLITE_DONE { return nil }
+        guard status == SQLITE_ROW, let bytes = sqlite3_column_blob(statement, 0) else {
+            throw StoreError.database(String(cString: sqlite3_errmsg(db)))
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let payload = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0)))
+        let analysis = try decoder.decode(FrameAnalysisResult.self, from: payload)
+        return analysis.version == FrameAnalysisResult.currentVersion ? analysis : nil
     }
     public func saveConditionOverride(_ override: SessionConditionOverride) throws {
         let statement = try prepare("INSERT OR REPLACE INTO session_conditions(session_id,updated,payload) VALUES(?,?,?)")
@@ -335,8 +354,12 @@ public actor TelemetryStore {
     public func exportFramesCSV(id: UUID, to url: URL) async throws {
         let analysis = try frameAnalysis(id: id)
         let session = try sessions().first(where: { $0.id == id })
-        let evidence = try snapshot(id: id).hudBatches
-        let batchMap = Dictionary(uniqueKeysWithValues: evidence.map { ($0.id, $0) })
+        var batchMap: [UUID: HUDBatchEvidence] = [:]
+        while true {
+            let batches = try page(HUDBatchEvidence.self, table: "hud_batches", id: id, offset: batchMap.count)
+            if batches.isEmpty { break }
+            for batch in batches { batchMap[batch.id] = batch }
+        }
         var ranges: [(Int64, Int64, UUID)] = []
         for segment in analysis.segments {
             if let first = try frameRowID(id: segment.firstFrameID, sessionID: id),
@@ -543,8 +566,7 @@ public actor TelemetryStore {
         bind(id.uuidString, at: 1, to: batchesQuery)
         var batches: [HUDBatchEvidence] = []
         while sqlite3_step(batchesQuery) == SQLITE_ROW { batches.append(try decode(HUDBatchEvidence.self, from: payload(batchesQuery, column: 0))) }
-        let analysis = FrameAnalyzer.analyze(session: session, frames: frames, samples: samples)
-        try? saveFrameAnalysis(analysis, sessionID: id)
+        let analysis = try Self.readSealedFrameAnalysis(db, id: id)
         return SessionSnapshot(session: session, samples: samples, markers: markers, issues: issues,
                                frames: frames, scenes: scenes, hudBatches: batches, frameAnalysis: analysis)
     }

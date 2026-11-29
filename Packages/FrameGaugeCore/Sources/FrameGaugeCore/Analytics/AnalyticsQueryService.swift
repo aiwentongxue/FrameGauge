@@ -121,8 +121,10 @@ public actor AnalyticsQueryService {
         for session in sessions {
             let frameCount = try count(table: "frames", sessionID: session.id)
             let sampleCount = try count(table: "samples", sessionID: session.id)
-            let analysis = try? storedAnalysis(sessionID: session.id)
             let windowFPS = try hasWindowFPS(sessionID: session.id)
+            let analysis = session.state.isFinalized && (frameCount > 0 || windowFPS)
+                ? try? resolveAnalysis(for: session)
+                : try? storedAnalysis(sessionID: session.id)
             result.append(SessionHistoryItem(
                 session: session, frameCount: frameCount, sampleCount: sampleCount,
                 evidenceLevel: analysis?.level, eligibleFrames: analysis?.eligibleFrames,
@@ -153,22 +155,22 @@ public actor AnalyticsQueryService {
     public func storedAnalysis(sessionID: UUID) throws -> FrameAnalysisResult? {
         if let cached = analysisCache[sessionID] { return cached }
         guard try tableExists("frame_analysis") else { return nil }
-        let statement = try prepare("SELECT version,payload FROM frame_analysis WHERE session_id=?")
-        defer { sqlite3_finalize(statement) }
-        bind(sessionID.uuidString, at: 1, to: statement)
-        guard sqlite3_step(statement) == SQLITE_ROW, sqlite3_column_int(statement, 0) >= 2 else { return nil }
-        let analysis = try decode(FrameAnalysisResult.self, from: payload(statement, column: 1))
+        guard let analysis = try TelemetryStore.readSealedFrameAnalysis(db, id: sessionID) else { return nil }
         analysisCache[sessionID] = analysis
         return analysis
     }
 
     public func analysis(sessionID: UUID) throws -> FrameAnalysisResult {
-        if let cached = try storedAnalysis(sessionID: sessionID) { return cached }
         guard let session = try session(id: sessionID) else { throw StoreError.sessionMissing }
-        let frames = try allFrames(sessionID: sessionID)
-        let samples = try allSamples(sessionID: sessionID)
+        return try resolveAnalysis(for: session)
+    }
+
+    private func resolveAnalysis(for session: SessionRecord, samples suppliedSamples: [MetricSample]? = nil) throws -> FrameAnalysisResult {
+        if let cached = try storedAnalysis(sessionID: session.id) { return cached }
+        let frames = try allFrames(sessionID: session.id)
+        let samples = try suppliedSamples ?? allSamples(sessionID: session.id)
         let analysis = FrameAnalyzer.analyze(session: session, frames: frames, samples: samples)
-        analysisCache[sessionID] = analysis
+        if session.state.isFinalized { analysisCache[session.id] = analysis }
         return analysis
     }
 
@@ -207,7 +209,7 @@ public actor AnalyticsQueryService {
         let issues = try decodeRows(CollectorIssue.self, table: "issues", sessionID: sessionID)
         let scenes = try decodeRows(SceneSegment.self, table: "scenes", sessionID: sessionID)
         let batches = try decodeRows(HUDBatchEvidence.self, table: "hud_batches", sessionID: sessionID)
-        let analysis = try analysis(sessionID: sessionID)
+        let analysis = try resolveAnalysis(for: session, samples: samples)
         let override = try? conditionOverride(sessionID: sessionID)
         return SessionAnalyticsBuilder.build(session: session, samples: samples, markers: markers,
                                              issues: issues, scenes: scenes, batches: batches,
@@ -257,33 +259,34 @@ public actor AnalyticsQueryService {
         try count(table: "frames", sessionID: sessionID)
     }
 
-    private func frameRowID(_ frameID: UUID) throws -> Int64? {
-        let statement = try prepare("SELECT rowid FROM frames WHERE id=?")
+    private func frameRowID(_ frameID: UUID, sessionID: UUID) throws -> Int64? {
+        let statement = try prepare("SELECT rowid FROM frames WHERE id=? AND session_id=?")
         defer { sqlite3_finalize(statement) }
         bind(frameID.uuidString, at: 1, to: statement)
+        bind(sessionID.uuidString, at: 2, to: statement)
         return sqlite3_step(statement) == SQLITE_ROW ? sqlite3_column_int64(statement, 0) : nil
     }
 
     private struct RowRange {
-        let segmentID: UUID?
         let startRow: Int64
         let endRow: Int64
-        let expectedFrames: Int
-        var count: Int { Int(endRow - startRow + 1) }
     }
 
-    private func rowRanges(for scope: StatisticsScope, analysis: FrameAnalysisResult) throws -> [RowRange] {
+    private func rowRange(for segment: VerifiedFrameSegment, sessionID: UUID) throws -> RowRange? {
+        guard let first = try frameRowID(segment.firstFrameID, sessionID: sessionID),
+              let last = try frameRowID(segment.lastFrameID, sessionID: sessionID),
+              first <= last else { return nil }
+        return RowRange(startRow: first, endRow: last)
+    }
+
+    private func chartSegment(for scope: StatisticsScope, analysis: FrameAnalysisResult) -> VerifiedFrameSegment? {
         switch scope.kind {
         case .fullSession:
-            guard let segment = analysis.segments.first else { return [] }
-            guard let start = try frameRowID(segment.firstFrameID), let end = try frameRowID(segment.lastFrameID), start <= end else { return [] }
-            return [RowRange(segmentID: segment.id, startRow: start, endRow: end, expectedFrames: segment.statistics.validCount)]
+            return analysis.fullStatistics != nil && analysis.segments.count == 1 ? analysis.segments.first : nil
         case .verifiedSegment:
-            guard let segment = analysis.segments.first(where: { $0.id == scope.segmentID }) else { return [] }
-            guard let start = try frameRowID(segment.firstFrameID), let end = try frameRowID(segment.lastFrameID), start <= end else { return [] }
-            return [RowRange(segmentID: segment.id, startRow: start, endRow: end, expectedFrames: segment.statistics.validCount)]
+            return analysis.segments.first { $0.id == scope.segmentID }
         case .selectedRange, .aggregateWindow, .unavailable:
-            return []
+            return nil
         }
     }
 
@@ -293,35 +296,31 @@ public actor AnalyticsQueryService {
                            longThresholdMS: Double, maxPoints: Int = 1600,
                            viewport: ClosedRange<Int>? = nil) async throws -> FrameChartSeries {
         let cacheKey = "\(sessionID.uuidString)|\(scope.fingerprint)|\(axisMode.rawValue)|\(maxPoints)|\(viewport?.lowerBound ?? -1)-\(viewport?.upperBound ?? -1)|\(longThresholdMS)"
-        if let cached = chartCache[cacheKey] { return cached }
-        guard scope.kind.isFrameDerived else {
+        guard scope.sessionID == sessionID, scope.kind.isFrameDerived,
+              let session = try session(id: sessionID) else {
             return FrameChartSeries(sessionID: sessionID, scope: scope, axisMode: axisMode, runs: [], gaps: [],
                                     rawFrameCount: 0, plottedPointCount: 0, excludedFrameCount: 0,
                                     longFrameThresholdMS: longThresholdMS, peakIntervalMS: nil,
                                     sourceNote: "该统计范围没有逐帧数据。")
         }
-        let analysis = try analysis(sessionID: sessionID)
-        let ranges = try rowRanges(for: scope, analysis: analysis)
-        let expected = ranges.reduce(0) { $0 + $1.expectedFrames }
+        if let cached = chartCache[cacheKey] { return cached }
+        let analysis = try resolveAnalysis(for: session)
+        let segment = chartSegment(for: scope, analysis: analysis)
+        let count = segment?.statistics.validCount ?? 0
+        let firstOffset = max(0, viewport?.lowerBound ?? 0)
+        let lastOffset = min(count - 1, viewport?.upperBound ?? (count - 1))
+        let chartRanges = segment.map {
+            [FrameChartRange(startFrameIndex: 0, endFrameIndex: count - 1, segmentID: $0.id)]
+        } ?? []
         var builder = FrameChartBuilder(sessionID: sessionID, scope: scope, axisMode: axisMode,
                                         maxPoints: maxPoints, longThresholdMS: longThresholdMS,
-                                        expectedFrames: expected,
-                                        ranges: ranges.enumerated().map { index, range in
-                                            let offset = ranges.prefix(index).reduce(0) { $0 + $1.count }
-                                            return FrameChartRange(startFrameIndex: offset, endFrameIndex: offset + range.count - 1,
-                                                                   segmentID: range.segmentID)
-                                        })
-        var frameIndex = 0
-        for range in ranges {
-            try await streamRows(sessionID: sessionID, scope: scope, range: range,
-                                 viewport: viewport, builder: &builder, frameIndex: &frameIndex)
+                                        expectedFrames: max(0, lastOffset - firstOffset + 1), ranges: chartRanges)
+        if firstOffset <= lastOffset, let segment, let range = try rowRange(for: segment, sessionID: sessionID) {
+            try await streamRows(sessionID: sessionID, range: range, offsets: firstOffset...lastOffset, builder: &builder)
         }
-        var series = builder.finish()
-        series = FrameChartSeries(sessionID: series.sessionID, scope: series.scope, axisMode: series.axisMode,
-                                  runs: series.runs, gaps: series.gaps, rawFrameCount: series.rawFrameCount,
-                                  plottedPointCount: series.plottedPointCount, excludedFrameCount: series.excludedFrameCount,
-                                  longFrameThresholdMS: series.longFrameThresholdMS, peakIntervalMS: series.peakIntervalMS,
-                                  sourceNote: series.sourceNote)
+        let series = builder.finish()
+        guard session.state.isFinalized else { return series }
+        if let cached = chartCache[cacheKey] { return cached }
         chartCache[cacheKey] = series
         chartCacheOrder.append(cacheKey)
         while chartCacheOrder.count > chartCacheLimit {
@@ -331,16 +330,15 @@ public actor AnalyticsQueryService {
         return series
     }
 
-    private func streamRows(sessionID: UUID, scope: StatisticsScope, range: RowRange,
-                            viewport: ClosedRange<Int>?, builder: inout FrameChartBuilder,
-                            frameIndex: inout Int) async throws {
+    private func streamRows(sessionID: UUID, range: RowRange, offsets: ClosedRange<Int>,
+                            builder: inout FrameChartBuilder) async throws {
         let pageSize = 2000
-        let startOffset = max(0, viewport?.lowerBound ?? 0)
-        let endOffset = min(range.count - 1, viewport?.upperBound ?? (range.count - 1))
-        guard startOffset <= endOffset else { return }
+        let startOffset = offsets.lowerBound
+        let endOffset = offsets.upperBound
         var offset = startOffset
         var lastRowID: Int64? = nil
         while offset <= endOffset {
+            try Task.checkCancellation()
             let remaining = endOffset - offset + 1
             let limit = min(pageSize, remaining)
             let sql: String
@@ -352,7 +350,7 @@ public actor AnalyticsQueryService {
                 sqlite3_bind_int64(statement, 2, last)
                 sqlite3_bind_int64(statement, 3, range.endRow)
                 sqlite3_bind_int(statement, 4, Int32(limit))
-                try consumeRows(statement, startFrameIndex: frameIndex + offset - startOffset, builder: &builder,
+                try consumeRows(statement, startFrameIndex: offset, builder: &builder,
                                       rowCount: &offset, endOffset: endOffset, lastRowID: &lastRowID)
             } else {
                 sql = "SELECT rowid,payload FROM frames WHERE session_id=? AND rowid BETWEEN ? AND ? ORDER BY rowid LIMIT ? OFFSET ?"
@@ -362,13 +360,12 @@ public actor AnalyticsQueryService {
                 sqlite3_bind_int64(statement, 2, range.startRow)
                 sqlite3_bind_int64(statement, 3, range.endRow)
                 sqlite3_bind_int(statement, 4, Int32(limit))
-                sqlite3_bind_int(statement, 5, Int32(startOffset))
-                try consumeRows(statement, startFrameIndex: frameIndex + offset - startOffset, builder: &builder,
+                sqlite3_bind_int64(statement, 5, Int64(startOffset))
+                try consumeRows(statement, startFrameIndex: offset, builder: &builder,
                                       rowCount: &offset, endOffset: endOffset, lastRowID: &lastRowID)
             }
             await Task.yield()
         }
-        frameIndex += range.count
     }
 
     private func consumeRows(_ statement: OpaquePointer?, startFrameIndex: Int, builder: inout FrameChartBuilder,
@@ -386,44 +383,53 @@ public actor AnalyticsQueryService {
         if read == 0 { rowCount = endOffset + 1 }
     }
 
-    /// Raw valid frames are used for selection statistics; chart points never
-    /// feed the official numbers.
-    public func selectedRangeStatistics(sessionID: UUID, startSequence: Int64, endSequence: Int64) throws -> SelectedRangeStatistics {
+    /// A selection can only narrow one verified run. HUD sequence numbers may
+    /// repeat after a reset, so the query also uses that run's stored row bounds.
+    public func selectedRangeStatistics(sessionID: UUID, startSequence: Int64, endSequence: Int64,
+                                        segmentID: UUID? = nil) throws -> SelectedRangeStatistics {
         guard let session = try session(id: sessionID) else { throw StoreError.sessionMissing }
-        let scope = StatisticsScope(
-            kind: .selectedRange, sessionID: sessionID, label: "选区 \(startSequence)–\(endSequence)",
-            detail: "按 HUD 帧序号选择的区间；跨越缺口时不拼接",
-            frameCount: nil, durationSeconds: nil, firstSequence: startSequence, lastSequence: endSequence)
-        let statement = try prepare("SELECT payload FROM frames WHERE session_id=? AND sequence BETWEEN ? AND ? ORDER BY rowid")
+        let label = "选区 \(startSequence)–\(endSequence)"
+        func unavailable(_ reason: String) -> SelectedRangeStatistics {
+            let scope = StatisticsScope(kind: .selectedRange, sessionID: sessionID, segmentID: segmentID,
+                                        label: label, detail: "单一可信分段内的 HUD 帧选区",
+                                        firstSequence: startSequence, lastSequence: endSequence)
+            return SelectedRangeStatistics(scope: scope, statistics: nil, rawFrameCount: 0, gapCount: 0, reason: reason)
+        }
+        guard startSequence <= endSequence else { return unavailable("选区范围无效") }
+        let analysis = try resolveAnalysis(for: session)
+        let matches = analysis.segments.filter { segment in
+            (segmentID == nil || segment.id == segmentID)
+                && segment.firstSequence <= endSequence && segment.lastSequence >= startSequence
+        }
+        guard matches.count == 1, let segment = matches.first,
+              segment.firstSequence <= startSequence, endSequence <= segment.lastSequence,
+              let range = try rowRange(for: segment, sessionID: sessionID) else {
+            return unavailable("选区必须位于同一个可信分段内")
+        }
+        let statement = try prepare("""
+            SELECT payload FROM frames WHERE session_id=? AND rowid BETWEEN ? AND ?
+            AND sequence BETWEEN ? AND ? ORDER BY rowid
+            """)
         defer { sqlite3_finalize(statement) }
         bind(sessionID.uuidString, at: 1, to: statement)
-        sqlite3_bind_int64(statement, 2, startSequence)
-        sqlite3_bind_int64(statement, 3, endSequence)
+        sqlite3_bind_int64(statement, 2, range.startRow)
+        sqlite3_bind_int64(statement, 3, range.endRow)
+        sqlite3_bind_int64(statement, 4, startSequence)
+        sqlite3_bind_int64(statement, 5, endSequence)
         var frames: [FrameSample] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             frames.append(try decode(FrameSample.self, from: payload(statement, column: 0)))
         }
-        guard let first = frames.first else {
-            return SelectedRangeStatistics(scope: scope, statistics: nil, rawFrameCount: 0, gapCount: 0,
-                                           reason: "选区没有帧记录")
+        guard let first = frames.first, let last = frames.last,
+              let statistics = FrameStatisticsEngine.calculate(frames, longThresholdMS: session.longFrameThresholdMS ?? 33.33),
+              statistics.validCount == frames.count else {
+            return unavailable("选区内没有可核对的有效帧")
         }
-        guard session.verifiedFrameLayer != nil else {
-            return SelectedRangeStatistics(scope: scope, statistics: nil, rawFrameCount: frames.count, gapCount: 0,
-                                           reason: "图层未验证，不能生成选区帧统计")
-        }
-        let statistics = FrameStatisticsEngine.calculate(frames, longThresholdMS: session.longFrameThresholdMS ?? 33.33)
-        // Only frames valid for the same series can form a selection.
-        let gapCount = statistics?.missingSequenceCount ?? 0
-        let valid = statistics?.validCount ?? 0
-        if valid == 0 {
-            return SelectedRangeStatistics(scope: scope, statistics: nil, rawFrameCount: frames.count,
-                                           gapCount: gapCount, reason: "选区内没有有效帧")
-        }
-        let duration = statistics?.durationSeconds
-        let enrichedScope = StatisticsScope(kind: .selectedRange, sessionID: sessionID, label: scope.label,
-                                            detail: "\(valid) 个有效帧 · 序号 \(first.sequence)–\(frames.last?.sequence ?? first.sequence)",
-                                            frameCount: valid, durationSeconds: duration,
-                                            firstSequence: first.sequence, lastSequence: frames.last?.sequence ?? first.sequence)
+        let gapCount = statistics.missingSequenceCount
+        let enrichedScope = StatisticsScope(kind: .selectedRange, sessionID: sessionID, segmentID: segment.id, label: label,
+                                            detail: "\(statistics.validCount) 个可信帧 · 序号 \(first.sequence)–\(last.sequence)",
+                                            frameCount: statistics.validCount, durationSeconds: statistics.durationSeconds,
+                                            firstSequence: first.sequence, lastSequence: last.sequence)
         return SelectedRangeStatistics(scope: enrichedScope, statistics: statistics, rawFrameCount: frames.count,
                                        gapCount: gapCount, reason: gapCount > 0 ? "选区包含 \(gapCount) 个缺失帧号，成绩只基于有效帧" : nil)
     }

@@ -54,6 +54,9 @@ public actor RecordingCoordinator {
     private var verifiedLayerCount: Int?
     private var verifiedLayerName: String?
     private var frameStatisticsBlocked = false
+    private var verifyUnnamedNativeLayer = false
+    private var nativeLayerVerification = NativeHUDLayerVerification()
+    private var waitingNativeBatches: [HUDFrameBatch] = []
     private var lastHUDResetBatchTime: Date?
     private var isFlushing = false
     private var flushWaiters: [CheckedContinuation<Void, Never>] = []
@@ -97,6 +100,9 @@ public actor RecordingCoordinator {
         validator = FrameSequenceValidator(); frameCount = 0
         frameStatus = expectsHUD ? "等待 Metal HUD 逐帧数据及单图层核对" : "未附加 Metal HUD 日志；逐帧不可用（Wine/CrossOver 可在录制中附加 .cxlog）"
         verifiedLayerCount = nil; verifiedLayerName = nil; frameStatisticsBlocked = false
+        verifyUnnamedNativeLayer = expectsHUD && target.environment == "native"
+        nativeLayerVerification = NativeHUDLayerVerification()
+        waitingNativeBatches.removeAll(keepingCapacity: true)
         lastHUDResetBatchTime = nil; lastAnalysisUptime = 0; analysisInterval = 2
         var new = SessionRecord(target: target, configuration: configuration, gameIdentity: gameIdentity)
         new.longFrameThresholdMS = longFrameThresholdMS
@@ -106,8 +112,9 @@ public actor RecordingCoordinator {
             session = new; sampler = SystemSampler(target: target); state = .recording
             lastFlush = DispatchTime.now().uptimeNanoseconds
             if MetalPerformanceCollector.isAvailable {
+                let collectingSession = new.id
                 let collector = MetalPerformanceCollector(pid: target.pid, onReading: { [weak self] reading in
-                    Task { await self?.ingestMetal(reading) }
+                    Task { await self?.ingestMetal(reading, sessionID: collectingSession) }
                 }, onError: { [weak self] issue in
                     Task { await self?.setCollectorError(issue, source: "metalperftrace") }
                 })
@@ -281,9 +288,45 @@ public actor RecordingCoordinator {
             noteLateWrite("HUD batch"); return
         }
         guard sourceID == FrameStatisticsEngine.hudSourceID || sourceID == FrameStatisticsEngine.crossOverHUDSourceID else { return }
+        let namedLayer = !frameStatisticsBlocked && verifiedLayerCount == 1 ? verifiedLayerName : nil
+        if verifyUnnamedNativeLayer, sourceID == FrameStatisticsEngine.hudSourceID,
+           batch.layerID == nil, batch.nativeEmittedAt != nil, namedLayer == nil {
+            waitingNativeBatches.append(batch)
+            resolveNativeBatches()
+        } else {
+            resolveNativeBatches(force: true)
+            appendHUD(batch, process: process, sourceID: sourceID, inferredLayer: namedLayer)
+        }
+        await persistLayerChanges(since: session)
+        await flushFramesIfNeeded()
+    }
+
+    private func resolveNativeBatches(force: Bool = false) {
+        guard let session else { return }
+        while let batch = waitingNativeBatches.first, let emittedAt = batch.nativeEmittedAt {
+            let hasFollowingObservation = nativeLayerVerification.latestObservation.map { $0 >= emittedAt } ?? false
+            guard force || hasFollowingObservation || Date().timeIntervalSince(batch.loggedAt) > 3 ||
+                    waitingNativeBatches.count > 64 else { break }
+            waitingNativeBatches.removeFirst()
+            let proof = nativeLayerVerification.proof(for: batch, sessionStart: session.startedAt)
+            let layer = proof?.configuration.identifier
+            if let layer {
+                let verified = self.session?.verifiedNativeFrameLayers ?? []
+                if !verified.contains(layer) {
+                    self.session?.verifiedNativeFrameLayers = verified + [layer]
+                }
+            }
+            appendHUD(batch, process: session.target, sourceID: FrameStatisticsEngine.hudSourceID,
+                      inferredLayer: layer, nativeLayerProof: proof)
+        }
+    }
+
+    private func appendHUD(_ batch: HUDFrameBatch, process: ProcessIdentity, sourceID: String,
+                           inferredLayer: String?, nativeLayerProof: NativeHUDLayerProof? = nil) {
+        guard let session else { return }
         let identified = HUDFrameBatch(firstSequence: batch.firstSequence, intervalsMS: batch.intervalsMS,
                                        gpuTimesMS: batch.gpuTimesMS, loggedAt: batch.loggedAt,
-                                       layerID: batch.layerID ?? (!frameStatisticsBlocked && verifiedLayerCount == 1 ? verifiedLayerName : nil),
+                                       layerID: batch.layerID ?? inferredLayer,
                                        id: batch.id, threadTag: batch.threadTag, fileOffset: batch.fileOffset,
                                        fileNumber: batch.fileNumber, ordinal: batch.ordinal,
                                        graphicsMemory: batch.graphicsMemory, processMemory: batch.processMemory,
@@ -300,7 +343,8 @@ public actor RecordingCoordinator {
                                                    firstOrdinal: identified.ordinal))
             }
         }
-        pendingBatches.append(HUDBatchEvidence(batch: identified, sessionID: session.id, sourceID: sourceID, process: process))
+        pendingBatches.append(HUDBatchEvidence(batch: identified, sessionID: session.id, sourceID: sourceID,
+                                              process: process, nativeLayerProof: nativeLayerProof))
         pendingFrames.append(contentsOf: frames)
         recentFrames.append(contentsOf: frames)
         let now = DispatchTime.now().uptimeNanoseconds
@@ -315,6 +359,18 @@ public actor RecordingCoordinator {
             lastAnalysisUptime = DispatchTime.now().uptimeNanoseconds
         }
         frameStatus = analysis.map { "逐帧等级：\($0.level.title)；有效 \($0.eligibleFrames)/\($0.totalFrames) 帧；\($0.reason ?? "连续区间可信")" } ?? "等待逐帧分析"
+    }
+
+    private func persistLayerChanges(since previous: SessionRecord) async {
+        guard let session, session.id == previous.id,
+              session.verifiedFrameLayer != previous.verifiedFrameLayer ||
+                session.verifiedNativeFrameLayers != previous.verifiedNativeFrameLayers else { return }
+        try? await store.saveSession(session)
+    }
+
+    private func flushFramesIfNeeded() async {
+        guard state == .recording, !pendingFrames.isEmpty else { return }
+        let now = DispatchTime.now().uptimeNanoseconds
         if pendingFrames.count >= 100 || now - lastFlush >= 1_000_000_000 { await flush() }
     }
 
@@ -330,10 +386,13 @@ public actor RecordingCoordinator {
         await ingest(samples)
     }
 
-    public func ingestMetal(_ reading: MetalWindowReading) async {
+    public func ingestMetal(_ reading: MetalWindowReading, sessionID: UUID? = nil) async {
         guard state == .recording, let session else { noteLateWrite("metal window"); return }
+        guard reading.pid == session.target.pid, sessionID == nil || sessionID == session.id else { return }
+        if verifyUnnamedNativeLayer { nativeLayerVerification.observe(reading) }
         // A missing Configuration.Name is displayed as "Metal layer" by the
-        // window collector, but that placeholder cannot verify HUD identity.
+        // window collector. Only contemporaneous native configuration data
+        // can support the unnamed-layer path.
         // It is common for a newly created Wine layer to acquire its name a
         // few seconds after startup. An unnamed window after verification is
         // ambiguous, so it still invalidates the session.
@@ -344,10 +403,10 @@ public actor RecordingCoordinator {
                   var record = self.session, record.verifiedFrameLayer == nil {
             record.verifiedFrameLayer = reading.layer
             self.session = record
-            try? await store.saveSession(record)
         }
         verifiedLayerCount = reading.hasExplicitLayerName ? reading.layerCount : 0
         verifiedLayerName = reading.layerCount == 1 && reading.hasExplicitLayerName ? reading.layer : nil
+        resolveNativeBatches()
         if !recentFrames.isEmpty { analysis = FrameAnalyzer.analyze(session: self.session ?? session, frames: recentFrames, samples: Array(latest.values)) }
         var samples: [MetricSample] = []
         let scope = "PID \(reading.pid), \(reading.layer)"
@@ -362,7 +421,9 @@ public actor RecordingCoordinator {
                                         source: "metalperftrace listen: Frame-On-Glass Interval Stats", scope: scope,
                                         boundary: "window mean, not a per-frame interval"))
         }
+        await persistLayerChanges(since: session)
         await ingest(samples)
+        await flushFramesIfNeeded()
     }
 
     /// External CrossOver log health. During recording the reading is a session
@@ -398,10 +459,12 @@ public actor RecordingCoordinator {
     }
 
     public func stop(reason: String = "Stopped by user") async {
-        guard state == .recording || state == .failed, var session else {
+        guard state == .recording || state == .failed, session != nil else {
             if state == .completed || state == .stopping { noteLateWrite("stop") }
             return
         }
+        resolveNativeBatches(force: true)
+        guard var session else { return }
         state = .stopping
         tasks.forEach { $0.cancel() }; tasks = []
         metal?.stop(); metal = nil

@@ -28,6 +28,7 @@ final class AnalyticsModel: ObservableObject {
 
     private var currentSessionID: UUID?
     private var chartTask: Task<Void, Never>?
+    private var selectionRequest: UUID?
     private(set) var viewport: ClosedRange<Int>?
 
     init(service: AnalyticsQueryService, store: TelemetryStore) {
@@ -49,7 +50,7 @@ final class AnalyticsModel: ObservableObject {
         currentSessionID = sessionID
         isLoading = true
         statusText = "正在读取会话分析…"
-        selection = nil
+        clearSelection()
         viewport = nil
         chartTask?.cancel()
         defer { isLoading = false }
@@ -83,7 +84,7 @@ final class AnalyticsModel: ObservableObject {
         scope = newScope
         statistics = analytics.statistics(for: newScope)
         axisMode = defaultAxis(for: newScope, analytics: analytics)
-        selection = nil
+        clearSelection()
         viewport = nil
         await reloadChart(viewport: nil)
     }
@@ -133,19 +134,25 @@ final class AnalyticsModel: ObservableObject {
         await task.value
     }
 
-    func selectRange(startSequence: Int64, endSequence: Int64) async {
-        guard let sessionID = currentSessionID, startSequence <= endSequence else { return }
+    func selectRange(in chartScope: StatisticsScope, segmentID: UUID, startSequence: Int64, endSequence: Int64) async {
+        guard currentSessionID == chartScope.sessionID, scope == chartScope, startSequence <= endSequence else { return }
+        let request = UUID()
+        selectionRequest = request
         do {
-            let selection = try await service.selectedRangeStatistics(sessionID: sessionID,
+            let selection = try await service.selectedRangeStatistics(sessionID: chartScope.sessionID,
                                                                       startSequence: startSequence,
-                                                                      endSequence: endSequence)
+                                                                      endSequence: endSequence,
+                                                                      segmentID: segmentID)
+            guard selectionRequest == request else { return }
             self.selection = selection
         } catch {
+            guard selectionRequest == request else { return }
             errorMessage = error.localizedDescription
         }
     }
 
     func clearSelection() {
+        selectionRequest = nil
         selection = nil
     }
 
